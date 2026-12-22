@@ -194,3 +194,13 @@ test('operario no puede crear administradores', async () => {
   const r = await api('op1').post('/api/usuarios').send({ nombre: 'Intruso', email: 'x@t.co', password: clave, rol: 'admin' });
   assert.equal(r.status, 403);
 });
+
+test('normalizarVin: solo el chasis de 17 caracteres cambia I/O/Q por 1/0', async () => {
+  const { normalizarVin } = await import('../src/services/vision.js');
+  // 17 caracteres (largo VIN): I->1, O/Q->0
+  assert.equal(normalizarVin('CHASIS', 'LC6TDKMBXVOI08716'), 'LC6TDKMBXV0108716');
+  // sin largo VIN no se toca
+  assert.equal(normalizarVin('CHASIS', 'CORTOIOQ'), 'CORTOIOQ');
+  // el motor nunca se toca: puede llevar esas letras legítimamente
+  assert.equal(normalizarVin('MOTOR', 'M712ABC456789OI'), 'M712ABC456789OI');
+});
