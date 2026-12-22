@@ -15,7 +15,8 @@ export async function expedientePdf(m: any, improntas: any[], salida: Writable) 
   doc.image(fileURLToPath(new URL('../../assets/logo-blanco.png', import.meta.url)), 48, 32, { width: 190 });
   doc.fillColor(AZUL).font('Helvetica-Bold').fontSize(15).text('Expediente digital de improntas', 48, 112);
   doc.fillColor('#222').font('Helvetica').fontSize(10).moveDown(0.5);
-  for (const [k, v] of [['VIN', m.vin], ['Chasis', m.numero_chasis || 'Pendiente de lectura'], ['Motor', m.numero_motor || 'Sin registrar'], ['Vehículo', `${m.marca} ${m.modelo}, ${m.color}`], ['Factura', m.factura_numero], ['Manifiesto', m.manifiesto_numero || 'Sin registrar'], ['Cliente', m.cliente_nombre || 'Sin asignar']])
+  const vehiculo = [m.marca, m.modelo, m.color].filter(Boolean).join(', ') || 'Sin registrar';
+  for (const [k, v] of [['VIN', m.vin], ['Chasis', m.numero_chasis || 'Pendiente de lectura'], ['Motor', m.numero_motor || 'Sin registrar'], ['Vehículo', vehiculo], ['Factura', m.factura_numero || 'Sin registrar'], ['Manifiesto', m.manifiesto_numero || 'Sin registrar'], ['Cliente', m.cliente_nombre || 'Sin asignar']])
     doc.text(`${k}: ${v}`);
   doc.moveDown(0.5).fontSize(8).fillColor('#555')
     .text('Documento de soporte interno. No reemplaza las improntas físicas adheridas a la factura o declaración de importación, salvo aceptación expresa del organismo de tránsito.');

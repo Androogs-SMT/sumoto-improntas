@@ -11,7 +11,7 @@
 | Tema | Decisión | Motivo |
 |---|---|---|
 | Registro de usuarios | No hay registro público; el admin crea usuarios y el operario crea clientes | Evitar que alguien se asocie a motos ajenas |
-| Registro de la moto | Empieza con la cámara: una foto del chasis y, si el asesor lo decide, una del motor; el OCR las lee y el asesor confirma o corrige en un formulario pre-llenado | El patio no debe digitar en frío; la lectura automática es borrador, nunca verdad |
+| Registro de la moto | Empieza con la cámara: una foto del chasis y, si el asesor lo decide, una del motor; el OCR las lee y el asesor confirma o corrige en un formulario pre-llenado. Solo el chasis es obligatorio; el VIN se copia del chasis salvo que se corrija a mano, la marca se elige en una tira deslizable (Suzuki, Hero, Bajaj, AKT, Auteco, Fratelli u otra) y el resto de campos son opcionales | El patio no debe digitar en frío; la lectura automática es borrador, nunca verdad; el papeleo se completa después |
 | Lo que vale | El número registrado es el que el asesor confirma en el formulario, no la salida cruda del OCR | El OCR en metal estampado confunde caracteres; la persona que tiene la moto al frente es la verificación |
 | Motor opcional | Solo el chasis es obligatorio y valida la moto; la foto del motor es evidencia que el asesor elige tomar en el registro o después, y no afecta el estado | Decisión del patio: la impronta que importa es la del chasis de las barras |
 | Capturas | Una sola foto por número, sin foto de ubicación, en chasis y en motor | Es el proceso corto pedido por el patio |

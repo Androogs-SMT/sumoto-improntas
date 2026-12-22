@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, type Tipo } from '../lib/api';
 import { Camara } from '../components/Camara';
@@ -11,6 +11,9 @@ const PASOS: { tipo: Tipo; nombre: string; ayuda: string }[] = [
   { tipo: 'MOTOR', nombre: 'motor', ayuda: 'Número de motor (opcional): igual de cerca y de frente, evitando el brillo del metal.' },
 ];
 
+// Las marcas que vende el concesionario; la última opción deja digitar otra.
+const MARCAS = ['Suzuki', 'Hero', 'Bajaj', 'AKT', 'Auteco', 'Fratelli', 'Otra'];
+
 export function NuevaMoto() {
   const ir = useNavigate();
   const [clientes, setClientes] = useState<{ id: string; nombre: string; email: string }[]>([]);
@@ -20,6 +23,11 @@ export function NuevaMoto() {
   const [paso, setPaso] = useState<'inicio' | 'camara' | 'leyendo' | 'confirmar' | 'formulario'>('inicio');
   const [actual, setActual] = useState(0); // índice en PASOS
   const [tomadas, setTomadas] = useState<Partial<Record<Tipo, Tomada>>>({});
+  const [marcaSel, setMarcaSel] = useState('Suzuki');
+  const [marcaOtra, setMarcaOtra] = useState('');
+  // El VIN es casi siempre el mismo número del chasis: se copia solo hasta que el asesor lo edite a mano.
+  const vinRef = useRef<HTMLInputElement>(null);
+  const vinEditado = useRef(false);
   useEffect(() => { api.get<typeof clientes>('/usuarios').then((u: any[]) => setClientes(u.filter((x) => x.rol === 'cliente' && x.activo))).catch(() => {}); }, []);
 
   const pasoActual = PASOS[actual];
@@ -62,7 +70,7 @@ export function NuevaMoto() {
     catch (x) { setError((x as Error).message); setEnviando(false); }
   }
 
-  const campo = (name: string, etiqueta: string, extra: React.InputHTMLAttributes<HTMLInputElement> = { required: true }) =>
+  const campo = (name: string, etiqueta: string, extra: React.InputHTMLAttributes<HTMLInputElement> = {}) =>
     <label>{etiqueta}<input name={name} autoComplete="off" {...extra} /></label>;
 
   if (paso === 'camara' || paso === 'leyendo') return (
@@ -103,30 +111,42 @@ export function NuevaMoto() {
   if (paso === 'formulario') {
     const leerNumero = (t: Tipo) => tomadas[t]?.lectura?.numero ?? '';
     const chasis = leerNumero('CHASIS');
-    const vinSugerido = /^[A-HJ-NPR-Z0-9]{17}$/.test(chasis) ? chasis : '';
     return (
       <>
         <h1>Registrar moto recibida</h1>
-        <p className="aviso">Revise lo leído en las fotos y corríjalo a mano si hace falta. Los números quedan como usted los confirme aquí.</p>
+        <p className="aviso">Revise lo leído en las fotos y corríjalo a mano si hace falta. Solo el número de chasis es obligatorio; lo demás puede completarlo después.</p>
         <form className="formulario" onSubmit={guardar}>
           <fieldset><legend>Números leídos en las improntas</legend>
-            {campo('numero_chasis', 'Número de chasis', { required: true, className: 'mayus', defaultValue: chasis })}
+            <label>Número de chasis
+              <input name="numero_chasis" autoComplete="off" required className="mayus" defaultValue={chasis}
+                onChange={(e) => { if (!vinEditado.current && vinRef.current) vinRef.current.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); }} />
+            </label>
             {campo('numero_motor', tomadas.MOTOR ? 'Número de motor' : 'Número de motor (opcional, sin foto)', { required: !!tomadas.MOTOR, className: 'mayus', defaultValue: leerNumero('MOTOR') })}
-            {campo('vin', 'VIN (17 caracteres)', { required: true, maxLength: 17, autoCapitalize: 'characters', className: 'mayus', defaultValue: vinSugerido })}
+            <label>VIN (opcional; se copia del chasis, corríjalo si difiere)
+              <input name="vin" autoComplete="off" maxLength={25} autoCapitalize="characters" className="mayus" defaultValue={chasis} ref={vinRef}
+                onChange={() => { vinEditado.current = true; }} />
+            </label>
           </fieldset>
-          <fieldset><legend>Factura y vehículo</legend>
-            {campo('factura_numero', 'Número de factura')}
-            {campo('manifiesto_numero', 'Número de manifiesto (opcional)', {})}
-            {campo('marca', 'Marca', { required: true, defaultValue: 'Suzuki' })}
-            {campo('modelo', 'Modelo')}
-            {campo('color', 'Color')}
-            {campo('placa', 'Placa (si ya tiene)', { maxLength: 8, className: 'mayus' })}
+          <fieldset><legend>Vehículo y documentos (todo opcional)</legend>
+            <div className="campo-marcas">
+              <span>Marca</span>
+              <div className="chips" role="group" aria-label="Marca">
+                {MARCAS.map((m) => <button key={m} type="button" className={`chip${marcaSel === m ? ' activo' : ''}`} onClick={() => setMarcaSel(m)}>{m}</button>)}
+              </div>
+              {marcaSel === 'Otra' && <input autoComplete="off" placeholder="Escriba la marca" value={marcaOtra} onChange={(e) => setMarcaOtra(e.target.value)} />}
+              <input type="hidden" name="marca" value={marcaSel === 'Otra' ? marcaOtra : marcaSel} />
+            </div>
+            {campo('modelo', 'Modelo (opcional)')}
+            {campo('color', 'Color (opcional)')}
+            {campo('placa', 'Placa, si ya tiene (opcional)', { maxLength: 8, className: 'mayus' })}
+            {campo('factura_numero', 'Número de factura (opcional)')}
+            {campo('manifiesto_numero', 'Número de manifiesto (opcional)')}
             <label>Cliente (opcional)<select name="cliente_id"><option value="">Sin asignar</option>{clientes.map((c) => <option key={c.id} value={c.id}>{c.nombre} ({c.email})</option>)}</select></label>
           </fieldset>
           {error && <p className="error" role="alert">{error}</p>}
           <div className="acciones">
             <button className="boton principal" disabled={enviando}>{enviando ? 'Registrando…' : 'Confirmar y registrar'}</button>
-            <button type="button" className="boton" onClick={() => { setActual(0); setTomadas({}); setPaso('camara'); }}>Volver a tomar las fotos</button>
+            <button type="button" className="boton" onClick={() => { vinEditado.current = false; setActual(0); setTomadas({}); setPaso('camara'); }}>Volver a tomar las fotos</button>
           </div>
         </form>
       </>

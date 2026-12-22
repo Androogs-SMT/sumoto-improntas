@@ -49,7 +49,7 @@ export function Detalle() {
 
   return (
     <>
-      <div className="titulo"><div><h1>{moto.marca} {moto.modelo}</h1><p>{moto.color}, factura {moto.factura_numero}{moto.cliente_nombre ? `, de ${moto.cliente_nombre}` : ''}</p></div><Estado e={moto.estado} /></div>
+      <div className="titulo"><div><h1>{[moto.marca, moto.modelo].filter(Boolean).join(' ') || moto.vin}</h1><p>{[moto.color, moto.factura_numero && `factura ${moto.factura_numero}`].filter(Boolean).join(', ')}{moto.cliente_nombre ? `, de ${moto.cliente_nombre}` : ''}</p></div><Estado e={moto.estado} /></div>
       <Progreso estado={moto.estado} />
       {error && <p className="error" role="alert">{error}</p>}
       {moto.improntas.some((i) => i.simulada) && <p className="aviso">Modo demostración: la lectura es simulada y no revisa los caracteres de la foto.</p>}

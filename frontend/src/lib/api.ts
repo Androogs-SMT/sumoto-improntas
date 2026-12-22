@@ -5,7 +5,7 @@ export interface Impronta {
   id: string; tipo: Tipo; numero_esperado: string | null; numero_extraido: string; calidad: 'APROBADA' | 'RECHAZADA';
   confianza_ocr: number; discrepancia: boolean; motivo_rechazo: string | null; vigente: boolean; simulada: boolean; tomada_en: string; tiene_contexto: boolean; tomada_por: string;
 }
-export interface MotoResumen { id: string; vin: string; marca: string; modelo: string; color: string; placa: string | null; estado: string; factura_numero: string; aprobadas: number }
+export interface MotoResumen { id: string; vin: string; marca: string | null; modelo: string | null; color: string | null; placa: string | null; estado: string; factura_numero: string | null; aprobadas: number }
 export interface Moto extends MotoResumen {
   numero_chasis: string | null; numero_motor: string | null; manifiesto_numero: string | null; cliente_id: string | null; cliente_nombre: string | null; operario_nombre: string;
   improntas: Impronta[]; historial: { id: number; accion: string; detalle: string; fecha: string; usuario: string }[];

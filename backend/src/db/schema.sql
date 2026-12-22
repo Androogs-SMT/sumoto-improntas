@@ -22,13 +22,13 @@ CREATE TABLE IF NOT EXISTS motocicletas (
   vin text NOT NULL,
   numero_chasis text,                    -- lo confirma el asesor sobre la lectura OCR de la foto
   numero_motor text,                     -- opcional: solo si el asesor toma la foto o lo digita
-  marca text NOT NULL,
-  modelo text NOT NULL,
-  color text NOT NULL,
+  marca text,                           -- opcionales: solo el chasis es obligatorio al registrar
+  modelo text,
+  color text,
   placa text,
   cliente_id uuid REFERENCES usuarios(id),
   operario_id uuid NOT NULL REFERENCES usuarios(id),
-  factura_numero text NOT NULL,
+  factura_numero text,
   manifiesto_numero text,
   estado text NOT NULL DEFAULT 'RECIBIDA'
     CHECK (estado IN ('RECIBIDA','IMPRONTAS_TOMADAS','VALIDADAS','ENVIADAS_TRANSITO','MATRICULADA')),
@@ -69,3 +69,9 @@ CREATE TABLE IF NOT EXISTS improntas_historial (
   fecha timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS historial_moto ON improntas_historial (motocicleta_id, fecha);
+
+-- Bases creadas antes de que estos campos fueran opcionales: relajar sin tocar datos.
+ALTER TABLE motocicletas ALTER COLUMN marca DROP NOT NULL;
+ALTER TABLE motocicletas ALTER COLUMN modelo DROP NOT NULL;
+ALTER TABLE motocicletas ALTER COLUMN color DROP NOT NULL;
+ALTER TABLE motocicletas ALTER COLUMN factura_numero DROP NOT NULL;

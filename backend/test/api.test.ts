@@ -195,6 +195,26 @@ test('operario no puede crear administradores', async () => {
   assert.equal(r.status, 403);
 });
 
+test('registro mínimo: solo foto y número de chasis; el VIN se copia del chasis', async () => {
+  const r = await api('op1').post('/api/motos')
+    .field('numero_chasis', 'CHMIN001XYZ').field('captura_chasis', randomUUID())
+    .field('vin', '').field('marca', '').field('modelo', '').field('color', '').field('factura_numero', '')
+    .attach('foto_chasis', nitida, 'c.jpg');
+  assert.equal(r.status, 201, r.text);
+  const m = (await api('op1').get(`/api/motos/${r.body.id}`)).body;
+  assert.equal(m.vin, 'CHMIN001XYZ'); // sin VIN digitado: se copia el chasis
+  assert.equal(m.marca, null);
+  assert.equal(m.factura_numero, null);
+  assert.equal(m.estado, 'VALIDADAS');
+  // el expediente se genera igual con los campos vacíos
+  assert.equal((await api('op1').get(`/api/motos/${r.body.id}/expediente.pdf`)).status, 200);
+  // y repetir ese chasis choca por el VIN derivado
+  const repetido = await api('op1').post('/api/motos')
+    .field('numero_chasis', 'CHMIN001XYZ').field('captura_chasis', randomUUID())
+    .attach('foto_chasis', nitida, 'c.jpg');
+  assert.equal(repetido.status, 409);
+});
+
 test('normalizarVin: solo el chasis de 17 caracteres cambia I/O/Q por 1/0', async () => {
   const { normalizarVin } = await import('../src/services/vision.js');
   // 17 caracteres (largo VIN): I->1, O/Q->0

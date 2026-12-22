@@ -75,13 +75,15 @@ motos.get('/indicadores', permitir('admin'), async (req, res) => {
 const numero = z.string().transform(normalizar).pipe(z.string().min(5).max(25));
 // El motor es opcional: cadena vacía (formulario multipart) cuenta como no digitado.
 const opcional = <T extends z.ZodTypeAny>(e: T) => z.preprocess((v) => (v === '' || v == null ? undefined : v), e.optional());
+// Solo el chasis es obligatorio: el patio registra rápido y completa después.
+// El VIN casi siempre es el mismo número del chasis: si viene vacío se copia de él.
 const Moto = z.object({
-  vin: z.string().transform(normalizar).pipe(z.string().regex(/^[A-HJ-NPR-Z0-9]{17}$/, 'El VIN tiene 17 caracteres y no usa I, O ni Q')),
+  vin: opcional(z.string().transform(normalizar).pipe(z.string().min(5).max(25))),
   numero_chasis: numero,
   numero_motor: opcional(z.string().transform(normalizar).pipe(z.string().min(5).max(25))),
-  marca: z.string().trim().min(2), modelo: z.string().trim().min(1), color: z.string().trim().min(2),
+  marca: opcional(z.string().trim().min(1)), modelo: opcional(z.string().trim().min(1)), color: opcional(z.string().trim().min(1)),
   placa: z.string().trim().toUpperCase().max(8).optional(),
-  factura_numero: z.string().trim().min(1), manifiesto_numero: z.string().trim().optional(),
+  factura_numero: opcional(z.string().trim().min(1)), manifiesto_numero: z.string().trim().optional(),
   // El formulario multipart envía '' cuando no hay cliente: se trata como ausente.
   cliente_id: opcional(z.string().uuid()),
   captura_chasis: z.string().uuid(), captura_motor: opcional(z.string().uuid()),
@@ -139,9 +141,9 @@ motos.post('/', permitir('admin', 'operario'), subir.fields([{ name: 'foto_chasi
     id = await tx(async (c) => {
       const { rows } = await c.query(`INSERT INTO motocicletas (concesionario_id,operario_id,vin,numero_chasis,numero_motor,marca,modelo,color,placa,factura_numero,manifiesto_numero,cliente_id)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
-        [req.usuario.concesionario_id, req.usuario.id, d.vin, d.numero_chasis, d.numero_motor ?? null, d.marca, d.modelo, d.color, d.placa || null, d.factura_numero, d.manifiesto_numero || null, d.cliente_id || null]);
+        [req.usuario.concesionario_id, req.usuario.id, d.vin ?? d.numero_chasis, d.numero_chasis, d.numero_motor ?? null, d.marca ?? null, d.modelo ?? null, d.color ?? null, d.placa || null, d.factura_numero ?? null, d.manifiesto_numero || null, d.cliente_id || null]);
       const moto = rows[0].id;
-      await historial(c, moto, req.usuario.id, 'MOTO_RECIBIDA', `Factura ${d.factura_numero}`);
+      await historial(c, moto, req.usuario.id, 'MOTO_RECIBIDA', d.factura_numero ? `Factura ${d.factura_numero}` : 'Sin factura registrada');
       for (const tipo of TIPOS) {
         const cap = capturas[tipo];
         if (!cap) continue;

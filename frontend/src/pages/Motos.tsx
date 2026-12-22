@@ -19,7 +19,7 @@ export function Motos() {
   }, [rol]);
 
   const texto = busca.toLowerCase();
-  const lista = motos?.filter((m) => (!estado || m.estado === estado) && `${m.vin} ${m.placa ?? ''} ${m.factura_numero} ${m.modelo}`.toLowerCase().includes(texto));
+  const lista = motos?.filter((m) => (!estado || m.estado === estado) && `${m.vin} ${m.placa ?? ''} ${m.factura_numero ?? ''} ${m.modelo ?? ''}`.toLowerCase().includes(texto));
 
   return (
     <>
@@ -46,7 +46,7 @@ export function Motos() {
         {lista?.map((m) => (
           <li key={m.id}>
             <Link to={`/motos/${m.id}`}>
-              <div><strong>{m.marca} {m.modelo}</strong><span>{m.color}, factura {m.factura_numero}</span></div>
+              <div><strong>{[m.marca, m.modelo].filter(Boolean).join(' ') || m.vin}</strong><span>{[m.color, m.factura_numero && `factura ${m.factura_numero}`].filter(Boolean).join(', ')}</span></div>
               <Grabado valor={m.vin} />
               <div className="lista-estado"><Estado e={m.estado} /><span>{m.aprobadas} de 2 aprobadas</span></div>
             </Link>

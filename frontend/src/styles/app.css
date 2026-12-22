@@ -132,3 +132,9 @@ legend { float: left; width: 100%; grid-column: 1 / -1; font-weight: 700; color:
   .filtros { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+
+/* Selector de marca como tira deslizable de opciones */
+.campo-marcas { display: grid; gap: .3rem; font-weight: 500; font-size: .92rem; align-content: start; }
+.chips { display: flex; gap: .5rem; overflow-x: auto; padding: .15rem .1rem .5rem; scrollbar-width: thin; }
+.chip { flex: 0 0 auto; min-height: 46px; padding: 0 1rem; border: 2px solid #9aa0ae; border-radius: 999px; background: var(--blanco); color: var(--texto); font: 600 .95rem Roboto; cursor: pointer; }
+.chip.activo { border-color: var(--azul); background: var(--azul); color: var(--blanco); }
