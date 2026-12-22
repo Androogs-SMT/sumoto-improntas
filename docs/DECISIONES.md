@@ -18,6 +18,7 @@
 | VIN | No se captura como impronta; sigue siendo un dato de la moto digitado en el registro (identificador único y nombre del expediente) | El brief pedía chasis y motor en la cámara; el VIN de 17 caracteres suele ser el mismo número del chasis en motos nuevas |
 | Discrepancia | Ya no se genera: no hay número de factura con qué comparar, porque el asesor confirma lo leído. El mecanismo (resolver con motivo) se conserva en el código para datos históricos | La comparación contra factura desapareció con el registro confirmado por el asesor |
 | Retomas | Una retoma aprobada actualiza el número registrado (chasis o motor); una fallida queda en historial y no reemplaza una impronta aprobada | No perder una captura buena; poder corregir un error de digitación con evidencia |
+| Formulario de traspaso | El detalle ofrece descargar el formulario oficial de traspaso de vehículos (formato del Ministerio de Transporte) con los números de motor, chasis y VIN ya escritos en la sección 16 y en las casillas de improntas de la página 2 | Los datos que captura el OCR sirven directamente para el trámite ante tránsito |
 | OCR | Tesseract en el servidor (`VISION_PROVIDER=local`), sin llaves ni salida de fotos; preproceso de imagen y lista blanca A-Z0-9 | El usuario no tiene llave de IA; la privacidad queda resuelta por diseño |
 | Fotos | Se guarda la llave, no una URL; se entregan con sesión | No exponer fotos con enlaces públicos |
 | Envío a tránsito | Solo marca el estado, a mano; admin puede registrar devolución | RUNT está fuera del MVP |
