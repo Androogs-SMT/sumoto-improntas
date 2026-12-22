@@ -24,4 +24,4 @@ COPY --from=web /web/dist ./web
 RUN mkdir uploads && chown node uploads
 USER node
 EXPOSE 4000
-CMD ["sh", "-c", "node dist/db/migrate.js && node dist/server.js"]
+CMD ["sh", "-c", "node dist/db/migrate.js && (node dist/db/seed.js || echo 'Seed omitido: defina ADMIN_EMAIL y ADMIN_PASSWORD para crear el administrador') && node dist/server.js"]
