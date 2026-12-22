@@ -21,12 +21,16 @@ export const sesion = {
 
 export class ErrorApi extends Error { constructor(public status: number, m: string) { super(m); } }
 
+// Vacío = mismo origen (desarrollo y Docker todo-en-uno). En despliegues separados
+// (p. ej. frontend en Vercel y API en otro servicio) se define VITE_API_URL.
+const API_BASE = ((import.meta.env.VITE_API_URL as string | undefined) ?? '').replace(/\/$/, '');
+
 async function pedir(ruta: string, init: RequestInit = {}) {
   const h = new Headers(init.headers);
   const s = sesion.leer();
   if (s) h.set('Authorization', `Bearer ${s.token}`);
   let r: Response;
-  try { r = await fetch(`/api${ruta}`, { ...init, headers: h }); }
+  try { r = await fetch(`${API_BASE}/api${ruta}`, { ...init, headers: h }); }
   catch { throw new ErrorApi(0, 'Sin conexión con el servidor.'); }
   if (r.status === 401 && s && !ruta.startsWith('/auth/')) sesion.cerrar();
   if (!r.ok) throw new ErrorApi(r.status, (await r.json().catch(() => null))?.error ?? `Error ${r.status}`);
