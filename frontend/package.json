@@ -1,0 +1,33 @@
+{
+  "name": "sumoto-improntas-web",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "dev": "vite",
+    "dev:movil": "vite --mode movil --host",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@fontsource/roboto": "^5.3.1",
+    "@fontsource/roboto-condensed": "^5.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.8",
+    "sumoto-improntas": "file:.."
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-basic-ssl": "^2.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vite-plugin-pwa": "^2.0.0"
+  },
+  "type": "module",
+  "private": true
+}

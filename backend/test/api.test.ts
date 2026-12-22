@@ -1,0 +1,189 @@
+// Pruebas de extremo a extremo. Use una base DESECHABLE: se borran todas las tablas.
+//   TEST_DATABASE_URL=postgres://... npm test
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID, randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import request from 'supertest';
+import sharp from 'sharp';
+
+const url = process.env.TEST_DATABASE_URL;
+if (!url) throw new Error('Defina TEST_DATABASE_URL (base desechable).');
+Object.assign(process.env, { DATABASE_URL: url, JWT_SECRET: randomBytes(32).toString('hex'), VISION_PROVIDER: 'simulado', STORAGE_DRIVER: 'local', STORAGE_DIR: './uploads-test', NODE_ENV: 'test' });
+
+const { app } = await import('../src/app.js');
+const { pool, q } = await import('../src/db/pool.js');
+const { estadoSegunImprontas, normalizar } = await import('../src/services/reglas.js');
+const { mejorNumero } = await import('../src/services/vision.js');
+const bcrypt = (await import('bcryptjs')).default;
+
+const clave = randomBytes(12).toString('hex');
+let nitida: Buffer, borrosa: Buffer;
+const tok: Record<string, string> = {};
+const ids: Record<string, string> = {};
+let moto = '';
+const api = (quien: string) => {
+  const h = { Authorization: `Bearer ${tok[quien]}` };
+  return { get: (u: string) => request(app).get(u).set(h), post: (u: string) => request(app).post(u).set(h) };
+};
+// Las capturas (registro posterior o retomas) son de una sola foto.
+const capturar = (quien: string, tipo: string, foto = nitida, captura = randomUUID()) =>
+  api(quien).post(`/api/motos/${moto}/improntas`).field('tipo', tipo).field('captura_id', captura).attach('foto', foto, 'a.jpg');
+
+// El registro llega con los datos confirmados y las fotos en una sola petición; la del motor es opcional.
+const registrar = (quien: string, opt: { chasis?: Buffer | null; motor?: Buffer | null; extra?: Record<string, string> } = {}) => {
+  let r = api(quien).post('/api/motos');
+  const campos: Record<string, string> = {
+    vin: 'TESTVN12345678901', numero_chasis: 'CH123456', numero_motor: 'MT123456',
+    marca: 'Suzuki', modelo: 'Prueba', color: 'Azul', factura_numero: 'F-1',
+    captura_chasis: randomUUID(), captura_motor: randomUUID(), ...opt.extra,
+  };
+  for (const [k, v] of Object.entries(campos)) r = r.field(k, v);
+  if (opt.chasis !== null) r = r.attach('foto_chasis', opt.chasis ?? nitida, 'c.jpg');
+  if (opt.motor !== null) r = r.attach('foto_motor', opt.motor ?? nitida, 'm.jpg');
+  return r;
+};
+
+before(async () => {
+  await q('DROP TABLE IF EXISTS improntas_historial, improntas, motocicletas, usuarios, concesionarios CASCADE');
+  await pool.query(readFileSync(new URL('../src/db/schema.sql', import.meta.url), 'utf8'));
+  const [c] = await q("INSERT INTO concesionarios (nombre) VALUES ('Prueba') RETURNING id");
+  const hash = await bcrypt.hash(clave, 4);
+  for (const [k, rol] of [['admin', 'admin'], ['op1', 'operario'], ['op2', 'operario'], ['cli1', 'cliente'], ['cli2', 'cliente']]) {
+    const [u] = await q('INSERT INTO usuarios (nombre,email,password_hash,rol,concesionario_id) VALUES ($1,$2,$3,$4,$5) RETURNING id', [k, `${k}@t.co`, hash, rol, c.id]);
+    ids[k] = u.id;
+    tok[k] = (await request(app).post('/api/auth/login').send({ email: `${k}@t.co`, password: clave })).body.token;
+  }
+  const ruido = Buffer.from(randomBytes(900 * 700)).map((v) => v % 200);
+  nitida = await sharp(Buffer.from(ruido), { raw: { width: 900, height: 700, channels: 1 } }).jpeg().toBuffer();
+  borrosa = await sharp({ create: { width: 900, height: 700, channels: 3, background: '#777' } }).jpeg().toBuffer();
+});
+after(() => pool.end());
+
+test('reglas puras', () => {
+  assert.equal(normalizar(' ab-12 o0 '), 'AB12O0');
+  const ok = (tipo: any) => ({ tipo, calidad: 'APROBADA' as const, discrepancia: false });
+  // solo el chasis es obligatorio: con él aprobado basta para validar, haya motor o no
+  assert.equal(estadoSegunImprontas([]), 'RECIBIDA');
+  assert.equal(estadoSegunImprontas([ok('CHASIS')]), 'VALIDADAS');
+  assert.equal(estadoSegunImprontas([ok('CHASIS'), ok('MOTOR')]), 'VALIDADAS');
+  assert.equal(estadoSegunImprontas([{ ...ok('CHASIS'), calidad: 'RECHAZADA' as const }]), 'IMPRONTAS_TOMADAS');
+  assert.equal(estadoSegunImprontas([ok('MOTOR')]), 'RECIBIDA'); // el motor solo no valida nada
+  // el extractor del OCR une fragmentos separados por espacios y prefiere mezcla de letras y dígitos
+  assert.equal(mejorNumero('7 ZZ CAEN 0 4 4\nSENS N'), '7ZZCAEN044');
+  assert.equal(mejorNumero('ruido sin nada util'), '');
+});
+
+test('el operario registra una moto con fotos y queda validada; los demás no la ven', async () => {
+  const r = await registrar('op1', { extra: { cliente_id: ids.cli1 } });
+  assert.equal(r.status, 201, r.text);
+  moto = r.body.id;
+  const m = (await api('op1').get(`/api/motos/${moto}`)).body;
+  assert.equal(m.numero_chasis, 'CH123456'); // queda lo que el asesor confirmó, no lo del OCR
+  assert.equal(m.estado, 'VALIDADAS'); // las dos fotos pasaron el control de calidad
+  assert.equal(m.improntas.length, 2);
+  assert.equal(m.improntas.every((i: any) => i.vigente && i.calidad === 'APROBADA' && !i.tiene_contexto), true);
+  assert.equal((await api('op2').get(`/api/motos/${moto}`)).status, 404);
+  assert.equal((await api('cli2').get(`/api/motos/${moto}`)).status, 404);
+  assert.equal((await api('cli1').get(`/api/motos/${moto}`)).status, 200);
+  // Sin adjuntos: aquí se verifica la autorización, no la subida (adjuntarlas reinicia la conexión: el 403 sale antes de que lleguen).
+  const soloCampos = (quien: string) => api(quien).post(`/api/motos/${moto}/improntas`).field('tipo', 'CHASIS').field('captura_id', randomUUID());
+  assert.equal((await soloCampos('cli1')).status, 403);
+  assert.equal((await soloCampos('op2')).status, 404);
+});
+
+test('el registro exige la foto del chasis pero no la del motor; rechaza VIN repetido', async () => {
+  // Sin foto de chasis: 400.
+  const sinChasis = await api('op1').post('/api/motos')
+    .field('vin', 'TESTVN12345678902').field('numero_chasis', 'CH99999')
+    .field('marca', 'Suzuki').field('modelo', 'X').field('color', 'Azul').field('factura_numero', 'F-2')
+    .field('captura_chasis', randomUUID());
+  assert.equal(sinChasis.status, 400);
+  // Foto de motor sin confirmar su número: 400.
+  const motorSinNumero = await registrar('op1', { extra: { vin: 'TESTVN12345678902', factura_numero: 'F-2', numero_motor: '' } });
+  assert.equal(motorSinNumero.status, 400);
+  assert.equal((await registrar('op1', { extra: { vin: 'TESTVN12345678903', factura_numero: 'F-3' } })).status, 201);
+  const repetido = await registrar('op1', { extra: { vin: 'TESTVN12345678903', factura_numero: 'F-3b' } });
+  assert.equal(repetido.status, 409);
+});
+
+test('registro sin foto del motor: queda validada solo con el chasis', async () => {
+  const r = await registrar('op1', { motor: null, extra: { vin: 'TESTVN12345678905', factura_numero: 'F-5', numero_motor: '', captura_motor: '' } });
+  assert.equal(r.status, 201, r.text);
+  const m = (await api('op1').get(`/api/motos/${r.body.id}`)).body;
+  assert.equal(m.estado, 'VALIDADAS'); // el chasis aprobado basta
+  assert.equal(m.improntas.length, 1);
+  assert.equal(m.improntas[0].tipo, 'CHASIS');
+  assert.equal(m.numero_motor, null);
+  // El motor se puede tomar después como retoma: sigue sin afectar el estado.
+  const cap = await api('op1').post(`/api/motos/${r.body.id}/improntas`).field('tipo', 'MOTOR').field('captura_id', randomUUID()).attach('foto', nitida, 'a.jpg');
+  assert.equal(cap.status, 201, cap.text);
+  const despues = (await api('op1').get(`/api/motos/${r.body.id}`)).body;
+  assert.equal(despues.estado, 'VALIDADAS');
+  assert.equal(despues.numero_motor, 'DEMOCHASIS12345'); // la retoma define el número (lectura simulada)
+});
+
+test('foto borrosa en el registro: impronta rechazada y retoma necesaria', async () => {
+  const r = await registrar('op1', { chasis: borrosa, extra: { vin: 'TESTVN12345678904', factura_numero: 'F-4' } });
+  assert.equal(r.status, 201, r.text);
+  const m2 = r.body.id;
+  const m = (await api('op1').get(`/api/motos/${m2}`)).body;
+  assert.equal(m.estado, 'IMPRONTAS_TOMADAS');
+  const chasis = m.improntas.find((i: any) => i.tipo === 'CHASIS');
+  assert.equal(chasis.calidad, 'RECHAZADA');
+  // La retoma con buena foto actualiza el número registrado con la lectura (simulada en pruebas).
+  const cap = await api('op1').post(`/api/motos/${m2}/improntas`).field('tipo', 'CHASIS').field('captura_id', randomUUID()).attach('foto', nitida, 'a.jpg');
+  assert.equal(cap.status, 201, cap.text);
+  const despues = (await api('op1').get(`/api/motos/${m2}`)).body;
+  assert.equal(despues.estado, 'VALIDADAS');
+  assert.equal(despues.numero_chasis, 'DEMOCHASIS12345');
+});
+
+test('lectura en vivo del OCR (modo simulado en pruebas)', async () => {
+  const r = await api('op1').post('/api/motos/lectura').field('tipo', 'CHASIS').attach('foto', nitida, 'a.jpg');
+  assert.equal(r.status, 200, r.text);
+  assert.equal(typeof r.body.numero, 'string');
+  assert.equal(r.body.problemas.length, 0);
+  const borrosaRes = await api('op1').post('/api/motos/lectura').field('tipo', 'MOTOR').attach('foto', borrosa, 'a.jpg');
+  assert.equal(borrosaRes.body.problemas.length > 0, true);
+});
+
+test('retoma del motor: el reintento no duplica y actualiza el número', async () => {
+  const captura = randomUUID();
+  assert.equal((await capturar('op1', 'MOTOR', nitida, captura)).status, 201);
+  assert.equal((await capturar('op1', 'MOTOR', nitida, captura)).status, 200); // reintento de la cola sin conexión
+  const m = (await api('op1').get(`/api/motos/${moto}`)).body;
+  assert.equal(m.numero_motor, 'DEMOCHASIS12345'); // la retoma define el número (lectura simulada)
+  assert.equal(m.improntas.filter((i: any) => i.tipo === 'MOTOR' && i.vigente).length, 1);
+});
+
+test('un intento borroso no reemplaza una impronta aprobada', async () => {
+  await capturar('op1', 'CHASIS', borrosa);
+  assert.equal((await api('op1').get(`/api/motos/${moto}`)).body.estado, 'VALIDADAS');
+  assert.equal((await api('op1').get(`/api/motos/${moto}`)).body.numero_chasis, 'CH123456');
+});
+
+test('cliente: sin historial ni intentos; fotos protegidas', async () => {
+  const m = (await api('cli1').get(`/api/motos/${moto}`)).body;
+  assert.equal(m.historial.length, 0);
+  assert.equal(m.improntas.length, 2);
+  const foto = `/api/motos/${moto}/improntas/${m.improntas[0].id}/numero`;
+  assert.equal((await api('cli1').get(foto)).status, 200);
+  assert.equal((await api('cli2').get(foto)).status, 404);
+  assert.equal((await request(app).get(foto)).status, 401);
+});
+
+test('expediente, envío a tránsito y bloqueo de retomas', async () => {
+  const pdf = await api('op1').get(`/api/motos/${moto}/expediente.pdf`);
+  assert.equal(pdf.status, 200);
+  assert.equal(pdf.headers['content-type'], 'application/pdf');
+  assert.equal((await api('op1').post(`/api/motos/${moto}/estado`).send({ estado: 'ENVIADAS_TRANSITO' })).status, 204);
+  assert.equal((await capturar('op1', 'CHASIS')).status, 409);
+  assert.equal((await api('op1').post(`/api/motos/${moto}/estado`).send({ estado: 'MATRICULADA' })).status, 403);
+  assert.equal((await api('admin').post(`/api/motos/${moto}/estado`).send({ estado: 'MATRICULADA' })).status, 204);
+});
+
+test('operario no puede crear administradores', async () => {
+  const r = await api('op1').post('/api/usuarios').send({ nombre: 'Intruso', email: 'x@t.co', password: clave, rol: 'admin' });
+  assert.equal(r.status, 403);
+});

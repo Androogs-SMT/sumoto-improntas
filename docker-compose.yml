@@ -1,0 +1,12 @@
+# Desarrollo: `docker compose up -d db`. La contraseña es solo para su equipo local.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: sumoto
+      POSTGRES_PASSWORD: sumoto
+      POSTGRES_DB: sumoto_improntas
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: [datos:/var/lib/postgresql/data]
+volumes:
+  datos:

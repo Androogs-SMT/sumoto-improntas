@@ -1,0 +1,36 @@
+# Decisiones y pendientes
+
+## Por validar antes de operar
+1. **Validez ante tránsito (riesgo principal).** La Resolución 12379 de 2012 (art. 8, compilada en la Resolución 20223040045295 de 2022) indica que las improntas se adhieren al reverso de la factura o declaración de importación. Algunos organismos publican que aceptan "fotoimprontas" o códigos QR cuando el **vehículo cuenta con ese tipo de identificación**; eso no significa que una foto tomada por el concesionario reemplace la impronta. Confirme por escrito con cada organismo de tránsito, y verifique con su área jurídica la versión vigente de la norma. Mientras tanto, mantenga la impronta física y use la plataforma como control y trazabilidad.
+2. **Formato del expediente.** El PDF es un soporte interno propio; no se conoce un formato exigido.
+3. **Calibración.** Los umbrales de nitidez y reflejo son valores iniciales sin fotos reales. Pruebe con motos del patio (chasis, motor, aluminio, pintura negra) y ajústelos.
+4. **Precisión del OCR local.** Tesseract lee muy bien texto impreso nítido (sintético: exacto, confianza ~0,8) pero le cuesta el metal estampado real: en una foto real de chasis leyó 15 de 17 caracteres con confusiones `1`/`I` y confianza baja. El flujo está diseñado para eso: el asesor siempre ve la lectura y la corrige antes de registrar, así que un error del OCR nunca llega solo a la base. Si la corrección manual resulta muy frecuente en el patio, la salida es `VISION_PROVIDER=openai|gemini` (modelos de nube, mejores en relieve) sin cambiar el flujo.
+5. **Datos personales.** Definir autorización de tratamiento, política de privacidad y tiempo de retención (Ley 1581 de 2012). Con `VISION_PROVIDER=local` las fotos no salen del servidor; con un proveedor de nube hace falta contrato de tratamiento de datos.
+
+## Diferencias frente al brief
+| Tema | Decisión | Motivo |
+|---|---|---|
+| Registro de usuarios | No hay registro público; el admin crea usuarios y el operario crea clientes | Evitar que alguien se asocie a motos ajenas |
+| Registro de la moto | Empieza con la cámara: una foto del chasis y, si el asesor lo decide, una del motor; el OCR las lee y el asesor confirma o corrige en un formulario pre-llenado | El patio no debe digitar en frío; la lectura automática es borrador, nunca verdad |
+| Lo que vale | El número registrado es el que el asesor confirma en el formulario, no la salida cruda del OCR | El OCR en metal estampado confunde caracteres; la persona que tiene la moto al frente es la verificación |
+| Motor opcional | Solo el chasis es obligatorio y valida la moto; la foto del motor es evidencia que el asesor elige tomar en el registro o después, y no afecta el estado | Decisión del patio: la impronta que importa es la del chasis de las barras |
+| Capturas | Una sola foto por número, sin foto de ubicación, en chasis y en motor | Es el proceso corto pedido por el patio |
+| VIN | No se captura como impronta; sigue siendo un dato de la moto digitado en el registro (identificador único y nombre del expediente) | El brief pedía chasis y motor en la cámara; el VIN de 17 caracteres suele ser el mismo número del chasis en motos nuevas |
+| Discrepancia | Ya no se genera: no hay número de factura con qué comparar, porque el asesor confirma lo leído. El mecanismo (resolver con motivo) se conserva en el código para datos históricos | La comparación contra factura desapareció con el registro confirmado por el asesor |
+| Retomas | Una retoma aprobada actualiza el número registrado (chasis o motor); una fallida queda en historial y no reemplaza una impronta aprobada | No perder una captura buena; poder corregir un error de digitación con evidencia |
+| OCR | Tesseract en el servidor (`VISION_PROVIDER=local`), sin llaves ni salida de fotos; preproceso de imagen y lista blanca A-Z0-9 | El usuario no tiene llave de IA; la privacidad queda resuelta por diseño |
+| Fotos | Se guarda la llave, no una URL; se entregan con sesión | No exponer fotos con enlaces públicos |
+| Envío a tránsito | Solo marca el estado, a mano; admin puede registrar devolución | RUNT está fuera del MVP |
+| Rol asesor | No incluido | La tabla de roles define admin, operario y cliente |
+
+## Marca
+Se usan los valores HTML del Manual de Marca (`#19255b`, `#0052a1`), Roboto y los logos entregados sin alterar (solo se recortó el margen transparente). Los PNG tienen azules ligeramente distintos (`#222a5a`, `#24539d`) y los valores RGB impresos en el manual no corresponden a una escala válida: conviene que mercadeo confirme la referencia oficial.
+
+## Siguientes pasos sugeridos
+Firma de autorización de datos del cliente, restablecimiento de contraseña por correo, paginación y reportes, respaldo automático, y revisión de seguridad antes de publicar en internet.
+
+## Dependencias
+Al 21/12/2026, `npm audit` reporta 4 avisos moderados en las herramientas de compilación del frontend (cadena de `vite-plugin-pwa`); el backend reporta 0. Revise al actualizar.
+
+## Qué se probó
+11 pruebas automáticas de la API y recorridos en navegador de escritorio/móvil emulado, incluida la cola sin conexión y el PDF. El flujo de registro completo se verificó de punta a punta con el OCR real, en sus dos variantes: con foto de motor y omitiéndola (ambas llegan a Validadas). **No se probó:** teléfonos reales en el patio, OCR sobre metal estampado en condiciones reales de luz (hubo una sola foto real, con lectura deficiente: ver "Precisión del OCR local"), S3/R2 ni la imagen Docker.

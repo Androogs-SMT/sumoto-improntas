@@ -1,0 +1,71 @@
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+CREATE TABLE IF NOT EXISTS concesionarios (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  nombre text NOT NULL UNIQUE
+);
+
+CREATE TABLE IF NOT EXISTS usuarios (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  nombre text NOT NULL,
+  email text NOT NULL UNIQUE,
+  password_hash text NOT NULL,
+  rol text NOT NULL CHECK (rol IN ('admin','operario','cliente')),
+  concesionario_id uuid NOT NULL REFERENCES concesionarios(id),
+  activo boolean NOT NULL DEFAULT true,
+  creado_en timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS motocicletas (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  concesionario_id uuid NOT NULL REFERENCES concesionarios(id),
+  vin text NOT NULL,
+  numero_chasis text,                    -- lo confirma el asesor sobre la lectura OCR de la foto
+  numero_motor text,                     -- opcional: solo si el asesor toma la foto o lo digita
+  marca text NOT NULL,
+  modelo text NOT NULL,
+  color text NOT NULL,
+  placa text,
+  cliente_id uuid REFERENCES usuarios(id),
+  operario_id uuid NOT NULL REFERENCES usuarios(id),
+  factura_numero text NOT NULL,
+  manifiesto_numero text,
+  estado text NOT NULL DEFAULT 'RECIBIDA'
+    CHECK (estado IN ('RECIBIDA','IMPRONTAS_TOMADAS','VALIDADAS','ENVIADAS_TRANSITO','MATRICULADA')),
+  creado_en timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (concesionario_id, vin)
+);
+
+CREATE TABLE IF NOT EXISTS improntas (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  captura_id uuid NOT NULL UNIQUE,            -- evita duplicados al sincronizar sin conexión
+  motocicleta_id uuid NOT NULL REFERENCES motocicletas(id),
+  usuario_id uuid NOT NULL REFERENCES usuarios(id),
+  tipo text NOT NULL CHECK (tipo IN ('CHASIS','MOTOR','VIN')),
+  numero_esperado text,                     -- NULL en chasis: la foto define el número, no hay factura con qué comparar
+  numero_extraido text NOT NULL DEFAULT '',
+  foto_key text NOT NULL,                     -- solo la llave; la foto vive en el almacenamiento
+  foto_contexto_key text,                     -- NULL en chasis: una sola foto, sin foto de ubicación
+  calidad text NOT NULL CHECK (calidad IN ('APROBADA','RECHAZADA')),
+  confianza_ocr numeric(4,3) NOT NULL DEFAULT 0,
+  discrepancia boolean NOT NULL DEFAULT false,
+  motivo_rechazo text,
+  requiere_retoma boolean NOT NULL DEFAULT false,
+  vigente boolean NOT NULL,
+  simulada boolean NOT NULL DEFAULT false,
+  ia_raw jsonb,
+  tomada_en timestamptz NOT NULL DEFAULT now(),  -- hora del teléfono (puede ser sin conexión)
+  creado_en timestamptz NOT NULL DEFAULT now()   -- hora de llegada al servidor
+);
+CREATE UNIQUE INDEX IF NOT EXISTS una_vigente_por_tipo ON improntas (motocicleta_id, tipo) WHERE vigente;
+
+CREATE TABLE IF NOT EXISTS improntas_historial (
+  id bigserial PRIMARY KEY,
+  motocicleta_id uuid NOT NULL REFERENCES motocicletas(id),
+  impronta_id uuid REFERENCES improntas(id),
+  accion text NOT NULL,
+  usuario_id uuid NOT NULL REFERENCES usuarios(id),
+  detalle text,
+  fecha timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS historial_moto ON improntas_historial (motocicleta_id, fecha);

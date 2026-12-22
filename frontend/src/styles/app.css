@@ -1,0 +1,134 @@
+/* Identidad SUMOTO (Manual de Marca): azules corporativos, gris 20 % y tipografía Roboto. */
+:root {
+  --navy: #19255b;
+  --azul: #0052a1;
+  --gris: #d1d3d4;
+  --fondo: #f3f4f6;
+  --blanco: #fff;
+  --texto: #1f2433;
+  --suave: #555d70;
+  --ok: #156b3a;
+  --mal: #a8121f;
+  --ambar: #8a5200;
+  color-scheme: light;
+  font-family: Roboto, system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--fondo); color: var(--texto); line-height: 1.45; }
+h1, h2 { color: var(--navy); line-height: 1.15; margin: 0; }
+h1 { font-size: 1.75rem; font-weight: 900; }
+h2 { font-size: 1.2rem; font-weight: 700; }
+img { max-width: 100%; }
+:focus-visible { outline: 3px solid #3d8fe0; outline-offset: 2px; }
+
+/* Las franjas diagonales de la papelería corporativa: único adorno, en barra e ingreso. */
+.barra, .ingreso-marca { position: relative; background: var(--navy); color: var(--blanco); overflow: hidden; isolation: isolate; }
+.barra::after, .ingreso-marca::after {
+  content: ''; position: absolute; z-index: -1; top: 0; bottom: 0; right: -20px; width: 120px; transform: skewX(-27deg);
+  background: linear-gradient(90deg, var(--azul) 0 34px, transparent 34px 46px, var(--azul) 46px 66px, transparent 66px 78px, var(--gris) 78px 90px, transparent 90px);
+}
+.barra { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem; padding: max(.8rem, env(safe-area-inset-top)) 1.25rem .8rem; }
+.barra img { width: 150px; }
+.barra nav { display: flex; gap: .25rem; flex-wrap: wrap; margin-right: 6rem; }
+.barra a, .barra button { color: var(--blanco); background: none; border: 0; border-bottom: 3px solid transparent; font: 500 .95rem Roboto; padding: .5rem .6rem; text-decoration: none; cursor: pointer; }
+.barra a.active { border-color: var(--blanco); }
+.banda { margin: 0; background: #ffe8b3; color: #573500; padding: .5rem 1.25rem; text-align: center; font-weight: 500; }
+.contenido { max-width: 860px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+.contenido > h1 { margin-bottom: 1rem; }
+.titulo { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.titulo p { margin: .25rem 0 0; color: var(--suave); }
+
+.boton { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 1.1rem; border: 2px solid var(--navy); border-radius: 4px; background: var(--blanco); color: var(--navy); font: 700 .95rem Roboto; cursor: pointer; text-decoration: none; }
+.boton.principal { background: var(--azul); border-color: var(--azul); color: var(--blanco); }
+.boton.principal:hover { background: var(--navy); border-color: var(--navy); }
+.boton.claro { background: transparent; border-color: var(--blanco); color: var(--blanco); }
+.boton:disabled { opacity: .55; cursor: wait; }
+.enlace { background: none; border: 0; padding: 0; color: var(--azul); text-decoration: underline; font: inherit; cursor: pointer; }
+.acciones { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1rem; }
+
+label { display: grid; gap: .3rem; font-weight: 500; font-size: .92rem; }
+input, select { width: 100%; min-height: 46px; padding: 0 .7rem; font: 400 1rem Roboto; color: var(--texto); background: var(--blanco); border: 1px solid #9aa0ae; border-radius: 4px; }
+input.mayus { text-transform: uppercase; }
+.formulario { display: grid; gap: 1rem; margin-bottom: 1.5rem; }
+fieldset { border: 0; border-top: 4px solid var(--navy); background: var(--blanco); margin: 0; padding: 1rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; }
+legend { float: left; width: 100%; grid-column: 1 / -1; font-weight: 700; color: var(--navy); padding: 0; }
+.filtros { display: grid; grid-template-columns: 2fr 1fr; gap: .75rem; margin-bottom: 1rem; }
+
+.error, .aviso { padding: .65rem .85rem; border-left: 4px solid; margin: .75rem 0; }
+.error { background: #fdecee; border-color: var(--mal); color: #7c0c16; }
+.aviso { background: #e8f0fa; border-color: var(--azul); color: var(--navy); }
+.vacio, .nota { color: var(--suave); }
+.nota { font-size: .85rem; }
+
+.indicadores { display: flex; flex-wrap: wrap; gap: 2rem; background: var(--navy); color: var(--blanco); padding: 1rem 1.25rem; margin: 0 0 1rem; }
+.indicadores div { display: flex; flex-direction: column-reverse; }
+.indicadores dt { font-size: .85rem; max-width: 24ch; }
+.indicadores dd { margin: 0; font-size: 1.8rem; font-weight: 900; }
+
+.lista { list-style: none; padding: 0; margin: 0; background: var(--blanco); }
+.lista li + li { border-top: 1px solid var(--gris); }
+.lista a, .usuarios li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; padding: .9rem 1rem; color: inherit; text-decoration: none; }
+.lista a:hover { background: #eaf1fb; }
+.lista div { display: grid; }
+.lista div span { color: var(--suave); font-size: .85rem; }
+.lista-estado { justify-items: end; }
+
+.estado { display: inline-block; padding: .2rem .55rem; border: 2px solid currentColor; border-radius: 3px; font: 500 .85rem 'Roboto Condensed'; color: var(--suave); }
+.estado.IMPRONTAS_TOMADAS { color: var(--ambar); }
+.estado.VALIDADAS, .estado.MATRICULADA { color: var(--ok); }
+.estado.ENVIADAS_TRANSITO { color: var(--azul); }
+
+.progreso { list-style: none; display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; padding: 0; margin: 0 0 1.5rem; }
+.progreso li { border-top: 6px solid var(--gris); padding-top: .35rem; font: 500 .75rem 'Roboto Condensed'; color: var(--suave); overflow-wrap: anywhere; }
+.progreso li.hecho { border-color: var(--azul); color: var(--navy); }
+
+/* Número grabado: el elemento propio de esta app. */
+.grabado { display: flex; flex-wrap: wrap; gap: 2px; }
+.grabado i { display: grid; place-items: center; width: 1.05rem; height: 1.6rem; font: 500 1rem 'Roboto Condensed'; font-style: normal; font-variant-numeric: slashed-zero; font-feature-settings: 'zero'; color: var(--navy); background: linear-gradient(#e2e4e8, #f7f8f9); border-bottom: 2px solid #9aa0ae; }
+.grabado i.difiere { background: var(--mal); border-color: #5e0a11; color: var(--blanco); }
+
+.impronta { background: var(--blanco); border-left: 6px solid var(--gris); padding: 1rem; margin-bottom: 1rem; }
+.impronta.ok { border-color: var(--ok); }
+.impronta.mal { border-color: var(--mal); }
+.impronta header { display: flex; justify-content: space-between; gap: 1rem; margin-bottom: .75rem; }
+.impronta.ok header strong { color: var(--ok); }
+.impronta.mal header strong { color: var(--mal); }
+.fila { display: grid; grid-template-columns: 4.5rem 1fr; align-items: center; margin: .35rem 0; font-size: .85rem; color: var(--suave); }
+.fotos { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin-top: .75rem; }
+.fotos img, .sin-foto { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: var(--fondo); display: grid; place-items: center; font-size: .8rem; text-align: center; }
+
+.historial { margin-top: 2rem; background: var(--blanco); padding: 1rem; }
+.historial summary { cursor: pointer; font-weight: 700; color: var(--navy); }
+.historial ul { list-style: none; padding: 0; }
+.historial li { display: grid; padding: .5rem 0; border-top: 1px solid var(--gris); font-size: .88rem; }
+.historial time { color: var(--suave); }
+.historial strong::first-letter { text-transform: uppercase; }
+
+.camara { position: fixed; inset: 0; z-index: 10; background: #000; color: var(--blanco); display: flex; flex-direction: column; }
+.camara header { display: flex; gap: 1rem; align-items: center; justify-content: space-between; padding: max(.75rem, env(safe-area-inset-top)) 1rem .75rem; background: var(--navy); }
+.camara header p { margin: 0; }
+.visor { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.visor video { width: 100%; height: 100%; object-fit: contain; }
+.marco { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); border: 3px solid var(--blanco); box-shadow: 0 0 0 100vmax rgb(0 0 0 / .35); pointer-events: none; }
+.marco.numero { width: min(86%, 640px); aspect-ratio: 4 / 1; }
+.marco.contexto { width: 86%; height: 70%; border-style: dashed; box-shadow: none; }
+.camara footer { display: flex; justify-content: center; align-items: center; gap: 1.5rem; padding: 1rem 1rem max(1rem, env(safe-area-inset-bottom)); }
+.disparador { width: 74px; height: 74px; border-radius: 50%; border: 6px solid var(--blanco); background: var(--azul); cursor: pointer; }
+.camara-alterna { margin: auto; padding: 2rem; text-align: center; display: grid; gap: 1rem; }
+
+.ingreso { min-height: 100vh; display: grid; grid-template-columns: 1.1fr 1fr; }
+.ingreso-marca { display: flex; flex-direction: column; justify-content: center; padding: 3rem clamp(1.5rem, 6vw, 5rem); }
+.ingreso-marca::after { right: 10px; top: auto; height: 90px; }
+.ingreso-marca img { width: min(100%, 420px); margin-bottom: 2rem; }
+.ingreso-marca h1 { color: var(--blanco); font-size: 2.2rem; }
+.ingreso form { align-self: center; justify-self: center; width: min(100%, 380px); display: grid; gap: 1rem; padding: 2rem 1.25rem; }
+
+@media (max-width: 720px) {
+  .ingreso { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .ingreso-marca { padding: 2.5rem 1.5rem 6rem; }
+  .ingreso form { align-self: start; }
+  .barra nav { margin-right: 0; width: 100%; }
+  .barra::after { height: 58px; bottom: auto; right: -30px; }
+  .filtros { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }

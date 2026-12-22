@@ -1,0 +1,318 @@
+import { Router } from 'express';
+import { rateLimit } from 'express-rate-limit';
+import multer from 'multer';
+import sharp from 'sharp';
+import { z } from 'zod';
+import type pg from 'pg';
+import { config } from '../config.js';
+import { q, tx } from '../db/pool.js';
+import { autenticar, ErrorHttp, permitir, type Usuario } from '../auth.js';
+import { bloqueada, estadoSegunImprontas, normalizar, TIPOS } from '../services/reglas.js';
+import { revisarCalidad } from '../services/calidad.js';
+import { leerImpronta, type Lectura } from '../services/vision.js';
+import { guardar, leer } from '../services/storage.js';
+import { expedientePdf } from '../services/pdf.js';
+
+export const motos = Router();
+motos.use(autenticar);
+
+/** Filtro por rol. Es la única puerta de acceso a una moto: úselo en toda consulta nueva. */
+function alcance(u: Usuario, desde = 1) {
+  const p: unknown[] = [u.concesionario_id];
+  let sql = `m.concesionario_id=$${desde}`;
+  if (u.rol !== 'admin') {
+    p.push(u.id);
+    sql += ` AND m.${u.rol === 'operario' ? 'operario_id' : 'cliente_id'}=$${desde + 1}`;
+  }
+  return { sql, p };
+}
+
+async function motoVisible(u: Usuario, id: string) {
+  const a = alcance(u, 2);
+  const [m] = await q(`SELECT m.*, c.nombre AS cliente_nombre, o.nombre AS operario_nombre FROM motocicletas m
+    LEFT JOIN usuarios c ON c.id=m.cliente_id JOIN usuarios o ON o.id=m.operario_id
+    WHERE m.id=$1 AND ${a.sql}`, [z.string().uuid().parse(id), ...a.p]);
+  if (!m) throw new ErrorHttp(404, 'Motocicleta no encontrada.');
+  return m;
+}
+
+const historial = (c: pg.PoolClient, moto: string, usuario: string, accion: string, detalle = '', impronta: string | null = null) =>
+  c.query('INSERT INTO improntas_historial (motocicleta_id,usuario_id,accion,detalle,impronta_id) VALUES ($1,$2,$3,$4,$5)', [moto, usuario, accion, detalle, impronta]);
+
+async function recalcular(c: pg.PoolClient, moto: string, usuario: string) {
+  const { rows } = await c.query('SELECT tipo,calidad,discrepancia FROM improntas WHERE motocicleta_id=$1 AND vigente', [moto]);
+  const nuevo = estadoSegunImprontas(rows);
+  const r = await c.query('UPDATE motocicletas SET estado=$1 WHERE id=$2 AND estado<>$1', [nuevo, moto]);
+  if (r.rowCount) await historial(c, moto, usuario, `ESTADO_${nuevo}`);
+}
+
+motos.get('/', async (req, res) => {
+  const a = alcance(req.usuario);
+  res.json(await q(`SELECT m.id,m.vin,m.marca,m.modelo,m.color,m.placa,m.estado,m.factura_numero,m.creado_en,
+      (SELECT count(*)::int FROM improntas i WHERE i.motocicleta_id=m.id AND i.vigente AND i.calidad='APROBADA' AND NOT i.discrepancia) AS aprobadas
+    FROM motocicletas m WHERE ${a.sql} ORDER BY m.creado_en DESC LIMIT 500`, a.p));
+});
+
+/** Indicadores del MVP (solo admin). */
+motos.get('/indicadores', permitir('admin'), async (req, res) => {
+  const [r] = await q(`
+    WITH primeros AS (
+      SELECT DISTINCT ON (i.motocicleta_id,i.tipo) i.calidad,i.discrepancia FROM improntas i
+      JOIN motocicletas m ON m.id=i.motocicleta_id WHERE m.concesionario_id=$1 AND NOT i.simulada
+      ORDER BY i.motocicleta_id,i.tipo,i.creado_en),
+    tiempos AS (
+      SELECT extract(epoch FROM max(i.tomada_en)-min(i.tomada_en))/60 AS minutos FROM improntas i
+      JOIN motocicletas m ON m.id=i.motocicleta_id
+      WHERE m.concesionario_id=$1 AND NOT i.simulada AND m.estado IN ('VALIDADAS','ENVIADAS_TRANSITO','MATRICULADA')
+      GROUP BY i.motocicleta_id)
+    SELECT (SELECT count(*)::int FROM primeros) AS primeros_intentos,
+      (SELECT avg((calidad='APROBADA' AND NOT discrepancia)::int)::float FROM primeros) AS aprobacion_primer_intento,
+      (SELECT avg(minutos)::float FROM tiempos) AS minutos_por_moto`, [req.usuario.concesionario_id]);
+  res.json(r);
+});
+
+const numero = z.string().transform(normalizar).pipe(z.string().min(5).max(25));
+// El motor es opcional: cadena vacía (formulario multipart) cuenta como no digitado.
+const opcional = <T extends z.ZodTypeAny>(e: T) => z.preprocess((v) => (v === '' || v == null ? undefined : v), e.optional());
+const Moto = z.object({
+  vin: z.string().transform(normalizar).pipe(z.string().regex(/^[A-HJ-NPR-Z0-9]{17}$/, 'El VIN tiene 17 caracteres y no usa I, O ni Q')),
+  numero_chasis: numero,
+  numero_motor: opcional(z.string().transform(normalizar).pipe(z.string().min(5).max(25))),
+  marca: z.string().trim().min(2), modelo: z.string().trim().min(1), color: z.string().trim().min(2),
+  placa: z.string().trim().toUpperCase().max(8).optional(),
+  factura_numero: z.string().trim().min(1), manifiesto_numero: z.string().trim().optional(),
+  // El formulario multipart envía '' cuando no hay cliente: se trata como ausente.
+  cliente_id: opcional(z.string().uuid()),
+  captura_chasis: z.string().uuid(), captura_motor: opcional(z.string().uuid()),
+  tomada_en: z.coerce.date().optional(),
+});
+
+async function validarCliente(u: Usuario, id?: string | null) {
+  if (!id) return;
+  const [c] = await q("SELECT 1 FROM usuarios WHERE id=$1 AND rol='cliente' AND concesionario_id=$2", [id, u.concesionario_id]);
+  if (!c) throw new ErrorHttp(400, 'El cliente seleccionado no existe.');
+}
+
+const subir = multer({ storage: multer.memoryStorage(), limits: { fileSize: 12 * 1024 * 1024, files: 2, fields: 20 } });
+const aJpeg = (b: Buffer) => sharp(b, { limitInputPixels: 40_000_000 }).rotate().resize({ width: 2400, height: 2400, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer();
+
+// El OCR es costoso en CPU: se acota la lectura en vivo para que un equipo no monopolice el servidor.
+const limiteLectura = rateLimit({ windowMs: 60_000, limit: 30, message: { error: 'Demasiadas lecturas seguidas. Espere un momento y reintente.' } });
+
+/** Lectura en vivo durante el registro: no guarda nada, solo informa lo que el OCR ve. */
+motos.post('/lectura', permitir('admin', 'operario'), limiteLectura, subir.fields([{ name: 'foto', maxCount: 1 }]), async (req, res) => {
+  const d = z.object({ tipo: z.enum(TIPOS) }).parse(req.body);
+  const archivos = req.files as Record<string, Express.Multer.File[]> | undefined;
+  const archivo = archivos?.foto?.[0];
+  if (!archivo) throw new ErrorHttp(400, 'Falta la foto.');
+  let foto: Buffer;
+  try { foto = await aJpeg(archivo.buffer); }
+  catch { throw new ErrorHttp(400, 'El archivo no es una imagen válida.'); }
+  const local = await revisarCalidad(foto);
+  if (local.problemas.length) return void res.json({ numero: '', legible: false, confianza: 0, problemas: local.problemas });
+  const lectura = await leerImpronta(foto, d.tipo, null);
+  res.json({ numero: normalizar(lectura.numero), legible: lectura.legible, confianza: lectura.confianza, problemas: [] });
+});
+
+/** Registro con cámara: llegan los datos ya confirmados por el asesor y las fotos en una sola petición.
+ *  La del chasis es obligatoria; la del motor la decide el asesor. */
+motos.post('/', permitir('admin', 'operario'), subir.fields([{ name: 'foto_chasis', maxCount: 1 }, { name: 'foto_motor', maxCount: 1 }]), async (req, res) => {
+  const d = Moto.parse(req.body);
+  await validarCliente(req.usuario, d.cliente_id);
+  const archivos = req.files as Record<string, Express.Multer.File[]> | undefined;
+  const crudo = { CHASIS: archivos?.foto_chasis?.[0], MOTOR: archivos?.foto_motor?.[0] } as const;
+  if (!crudo.CHASIS) throw new ErrorHttp(400, 'Falta la foto del chasis.');
+  if (crudo.MOTOR && (!d.numero_motor || !d.captura_motor)) throw new ErrorHttp(400, 'Si adjunta la foto del motor, confirme su número.');
+
+  const fotos: Partial<Record<'CHASIS' | 'MOTOR', Buffer>> = {};
+  try {
+    fotos.CHASIS = await aJpeg(crudo.CHASIS.buffer);
+    if (crudo.MOTOR) fotos.MOTOR = await aJpeg(crudo.MOTOR.buffer);
+  } catch { throw new ErrorHttp(400, 'Alguna foto no es una imagen válida.'); }
+
+  // Solo se crean improntas de las fotos recibidas: chasis siempre, motor si el asesor la tomó.
+  const capturas = { CHASIS: { captura: d.captura_chasis, numero: d.numero_chasis, foto: fotos.CHASIS! } } as Record<'CHASIS' | 'MOTOR', { captura: string; numero: string; foto: Buffer } | undefined>;
+  if (fotos.MOTOR) capturas.MOTOR = { captura: d.captura_motor!, numero: d.numero_motor!, foto: fotos.MOTOR };
+  let id: string;
+  try {
+    id = await tx(async (c) => {
+      const { rows } = await c.query(`INSERT INTO motocicletas (concesionario_id,operario_id,vin,numero_chasis,numero_motor,marca,modelo,color,placa,factura_numero,manifiesto_numero,cliente_id)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+        [req.usuario.concesionario_id, req.usuario.id, d.vin, d.numero_chasis, d.numero_motor ?? null, d.marca, d.modelo, d.color, d.placa || null, d.factura_numero, d.manifiesto_numero || null, d.cliente_id || null]);
+      const moto = rows[0].id;
+      await historial(c, moto, req.usuario.id, 'MOTO_RECIBIDA', `Factura ${d.factura_numero}`);
+      for (const tipo of TIPOS) {
+        const cap = capturas[tipo];
+        if (!cap) continue;
+        const local = await revisarCalidad(cap.foto);
+        const calidad = local.problemas.length ? 'RECHAZADA' : 'APROBADA';
+        const base = `${req.usuario.concesionario_id}/${moto}/${cap.captura}`;
+        await guardar(`${base}-numero.jpg`, cap.foto);
+        // El número lo confirma el asesor en el formulario: no hay OCR que comparar ni discrepancia posible.
+        const { rows: [i] } = await c.query(`INSERT INTO improntas (captura_id,motocicleta_id,usuario_id,tipo,numero_esperado,numero_extraido,foto_key,
+            calidad,confianza_ocr,discrepancia,motivo_rechazo,requiere_retoma,vigente,simulada,ia_raw,tomada_en)
+          VALUES ($1,$2,$3,$4,NULL,$5,$6,$7,1,false,$8,$9,true,$10,$11,LEAST($12::timestamptz, now())) RETURNING id`,
+          [cap.captura, moto, req.usuario.id, tipo, cap.numero, `${base}-numero.jpg`,
+           calidad, local.problemas.join(' ') || null, calidad === 'RECHAZADA',
+           config.VISION_PROVIDER === 'simulado', JSON.stringify({ local, confirmado_por_asesor: true }), d.tomada_en ?? new Date()]);
+        await historial(c, moto, req.usuario.id, 'CAPTURA', `${tipo}. ${local.problemas.join(' ') || `Registrado: ${cap.numero}`}`, i.id);
+      }
+      await recalcular(c, moto, req.usuario.id);
+      return moto;
+    });
+  } catch (e) {
+    if ((e as pg.DatabaseError).code === '23505') throw new ErrorHttp(409, 'Ya existe una moto registrada con ese VIN.');
+    throw e;
+  }
+  res.status(201).json({ id });
+});
+
+motos.get('/:id', async (req, res) => {
+  const m = await motoVisible(req.usuario, req.params.id);
+  const interno = req.usuario.rol !== 'cliente';
+  // El cliente ve solo las improntas vigentes, sin datos internos de auditoría ni de IA.
+  const improntas = await q(`SELECT i.id,i.tipo,i.numero_esperado,i.numero_extraido,i.calidad,i.confianza_ocr::float,i.discrepancia,
+      i.motivo_rechazo,i.requiere_retoma,i.vigente,i.simulada,i.tomada_en,(i.foto_contexto_key IS NOT NULL) AS tiene_contexto,u.nombre AS tomada_por
+    FROM improntas i JOIN usuarios u ON u.id=i.usuario_id
+    WHERE i.motocicleta_id=$1 ${interno ? '' : 'AND i.vigente'} ORDER BY i.creado_en DESC`, [m.id]);
+  const eventos = interno
+    ? await q(`SELECT h.id,h.accion,h.detalle,h.fecha,u.nombre AS usuario FROM improntas_historial h
+        JOIN usuarios u ON u.id=h.usuario_id WHERE h.motocicleta_id=$1 ORDER BY h.id DESC`, [m.id])
+    : [];
+  res.json({ ...m, improntas, historial: eventos });
+});
+
+motos.patch('/:id/cliente', permitir('admin', 'operario'), async (req, res) => {
+  const m = await motoVisible(req.usuario, req.params.id as string);
+  const { cliente_id } = z.object({ cliente_id: z.string().uuid() }).parse(req.body);
+  await validarCliente(req.usuario, cliente_id);
+  await tx(async (c) => {
+    await c.query('UPDATE motocicletas SET cliente_id=$1 WHERE id=$2', [cliente_id, m.id]);
+    await historial(c, m.id, req.usuario.id, 'CLIENTE_ASIGNADO');
+  });
+  res.status(204).end();
+});
+
+motos.post('/:id/improntas', permitir('admin', 'operario'), subir.fields([{ name: 'foto', maxCount: 1 }, { name: 'contexto', maxCount: 1 }]), async (req, res) => {
+  const m = await motoVisible(req.usuario, req.params.id as string);
+  const d = z.object({ tipo: z.enum(TIPOS), captura_id: z.string().uuid(), tomada_en: z.coerce.date().optional() }).parse(req.body);
+  const archivos = req.files as Record<string, Express.Multer.File[]> | undefined;
+  const macro = archivos?.foto?.[0];
+  if (!macro) throw new ErrorHttp(400, 'Falta la foto del número.');
+
+  const previa = await q('SELECT id,calidad,discrepancia,motivo_rechazo,motocicleta_id FROM improntas WHERE captura_id=$1', [d.captura_id]);
+  if (previa[0]) {
+    if (previa[0].motocicleta_id !== m.id) throw new ErrorHttp(409, 'Identificador de captura repetido.');
+    return void res.json(previa[0]); // reintento de la cola sin conexión
+  }
+  if (bloqueada(m.estado)) throw new ErrorHttp(409, 'La moto ya fue enviada a tránsito; no admite nuevas capturas.');
+
+  let foto: Buffer;
+  try { foto = await aJpeg(macro.buffer); }
+  catch { throw new ErrorHttp(400, 'El archivo no es una imagen válida.'); }
+
+  // Ningún número se compara con la factura: la foto define lo registrado, en chasis y en motor.
+  const esperado: string | null = null;
+  const local = await revisarCalidad(foto);
+  const motivos = [...local.problemas];
+  let lectura: Lectura | null = null;
+  if (!motivos.length) {
+    try { lectura = await leerImpronta(foto, d.tipo, esperado); }
+    catch (e) {
+      console.error('Visión IA:', (e as Error).message);
+      throw new ErrorHttp(503, 'El servicio de lectura no respondió. Reintente en unos segundos.');
+    }
+    // La confianza del OCR local (Tesseract) es mucho más baja que la de un modelo de nube aunque lea bien.
+    const umbral = config.VISION_PROVIDER === 'local' ? 0.4 : config.CONFIANZA_MINIMA;
+    if (!lectura.legible) motivos.push('El número no es legible.');
+    if (!lectura.completo) motivos.push('El número aparece incompleto.');
+    if (lectura.confianza < umbral) motivos.push(`Confianza de lectura ${Math.round(lectura.confianza * 100)} %, menor a la mínima.`);
+    if (normalizar(lectura.numero).length < 5) motivos.push('No se leyó un número válido.');
+  }
+  const calidad = motivos.length ? 'RECHAZADA' : 'APROBADA';
+  const extraido = normalizar(lectura?.numero ?? '');
+  const discrepancia = false;
+
+  const base = `${m.concesionario_id}/${m.id}/${d.captura_id}`;
+  await guardar(`${base}-numero.jpg`, foto);
+
+  const nueva = await tx(async (c) => {
+    // Bloquea la moto para que dos capturas simultáneas no se pisen.
+    const { rows: [actual] } = await c.query('SELECT estado FROM motocicletas WHERE id=$1 FOR UPDATE', [m.id]);
+    if (bloqueada(actual.estado)) throw new ErrorHttp(409, 'La moto ya fue enviada a tránsito.');
+    const { rows: [vig] } = await c.query('SELECT id,calidad,discrepancia FROM improntas WHERE motocicleta_id=$1 AND tipo=$2 AND vigente', [m.id, d.tipo]);
+    // Un intento rechazado o discrepante queda registrado, pero no reemplaza una impronta que ya estaba bien.
+    const vigenteBuena = vig && vig.calidad === 'APROBADA' && !vig.discrepancia;
+    const reemplaza = !vigenteBuena || (calidad === 'APROBADA' && !discrepancia);
+    if (vig && reemplaza) await c.query('UPDATE improntas SET vigente=false WHERE id=$1', [vig.id]);
+    const { rows: [i] } = await c.query(`INSERT INTO improntas (captura_id,motocicleta_id,usuario_id,tipo,numero_esperado,numero_extraido,foto_key,foto_contexto_key,
+        calidad,confianza_ocr,discrepancia,motivo_rechazo,requiere_retoma,vigente,simulada,ia_raw,tomada_en)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,LEAST($17::timestamptz, now()))
+      RETURNING id,calidad,discrepancia,motivo_rechazo,motocicleta_id`,
+      [d.captura_id, m.id, req.usuario.id, d.tipo, esperado, extraido, `${base}-numero.jpg`, null,
+       calidad, lectura?.confianza ?? 0, discrepancia, motivos.join(' ') || null, calidad === 'RECHAZADA' || discrepancia, reemplaza,
+       config.VISION_PROVIDER === 'simulado', JSON.stringify({ local, ia: lectura?.raw ?? null }), d.tomada_en ?? new Date()]);
+    // La foto define el número: una retoma aprobada actualiza lo registrado, en chasis y en motor.
+    if (calidad === 'APROBADA' && reemplaza)
+      await c.query(`UPDATE motocicletas SET ${d.tipo === 'CHASIS' ? 'numero_chasis' : 'numero_motor'}=$1 WHERE id=$2`, [extraido, m.id]);
+    const accion = calidad === 'RECHAZADA' ? 'RECHAZO' : vig ? 'RETOMA' : 'CAPTURA';
+    const detalle = motivos.join(' ') || `Aprobada. ${d.tipo === 'CHASIS' ? 'Chasis' : 'Motor'} registrado: ${extraido}`;
+    await historial(c, m.id, req.usuario.id, accion, `${d.tipo}. ${detalle}`, i.id);
+    await recalcular(c, m.id, req.usuario.id);
+    return i;
+  });
+  res.status(201).json(nueva);
+});
+
+/** Un admin puede resolver una discrepancia tras verificar físicamente, dejando el motivo. */
+motos.post('/:id/improntas/:impronta/resolver', permitir('admin'), async (req, res) => {
+  const m = await motoVisible(req.usuario, req.params.id as string);
+  const { motivo } = z.object({ motivo: z.string().trim().min(10) }).parse(req.body);
+  if (bloqueada(m.estado)) throw new ErrorHttp(409, 'La moto ya fue enviada a tránsito.');
+  await tx(async (c) => {
+    const r = await c.query(`UPDATE improntas SET discrepancia=false, requiere_retoma=false
+      WHERE id=$1 AND motocicleta_id=$2 AND vigente AND discrepancia AND calidad='APROBADA' RETURNING tipo,numero_extraido,numero_esperado`,
+      [z.string().uuid().parse(req.params.impronta), m.id]);
+    if (!r.rowCount) throw new ErrorHttp(404, 'No hay una discrepancia vigente para resolver.');
+    const i = r.rows[0];
+    await historial(c, m.id, req.usuario.id, 'DISCREPANCIA_RESUELTA', `${i.tipo}: leído ${i.numero_extraido}, factura ${i.numero_esperado}. ${motivo}`, req.params.impronta as string);
+    await recalcular(c, m.id, req.usuario.id);
+  });
+  res.status(204).end();
+});
+
+/** Avance manual del flujo. No hay integración con RUNT: estos estados los declara la persona. */
+motos.post('/:id/estado', permitir('admin', 'operario'), async (req, res) => {
+  const m = await motoVisible(req.usuario, req.params.id as string);
+  const d = z.object({ estado: z.enum(['ENVIADAS_TRANSITO', 'MATRICULADA', 'IMPRONTAS_TOMADAS']), motivo: z.string().trim().optional() }).parse(req.body);
+  const desde = { ENVIADAS_TRANSITO: 'VALIDADAS', MATRICULADA: 'ENVIADAS_TRANSITO', IMPRONTAS_TOMADAS: 'ENVIADAS_TRANSITO' }[d.estado];
+  if (d.estado !== 'ENVIADAS_TRANSITO' && req.usuario.rol !== 'admin') throw new ErrorHttp(403, 'Solo un administrador puede hacer este cambio.');
+  if (d.estado === 'IMPRONTAS_TOMADAS' && (d.motivo?.length ?? 0) < 10) throw new ErrorHttp(400, 'Indique el motivo de la devolución (mínimo 10 caracteres).');
+  await tx(async (c) => {
+    const r = await c.query('UPDATE motocicletas SET estado=$1 WHERE id=$2 AND estado=$3', [d.estado, m.id, desde]);
+    if (!r.rowCount) throw new ErrorHttp(409, `La moto debe estar en ${desde} para este cambio.`);
+    await historial(c, m.id, req.usuario.id, d.estado === 'IMPRONTAS_TOMADAS' ? 'DEVUELTA_POR_TRANSITO' : `ESTADO_${d.estado}`, d.motivo);
+  });
+  res.status(204).end();
+});
+
+// Las fotos no tienen URL pública: se entregan solo a quien puede ver la moto.
+motos.get('/:id/improntas/:impronta/:cual', async (req, res) => {
+  const m = await motoVisible(req.usuario, req.params.id);
+  const cual = z.enum(['numero', 'contexto']).parse(req.params.cual);
+  const [i] = await q(`SELECT foto_key,foto_contexto_key FROM improntas WHERE id=$1 AND motocicleta_id=$2 ${req.usuario.rol === 'cliente' ? 'AND vigente' : ''}`,
+    [z.string().uuid().parse(req.params.impronta), m.id]);
+  const llave = cual === 'numero' ? i?.foto_key : i?.foto_contexto_key;
+  if (!llave) throw new ErrorHttp(404, 'Foto no encontrada.');
+  res.type('image/jpeg').set('Cache-Control', 'private, no-store').send(await leer(llave));
+});
+
+motos.get('/:id/expediente.pdf', permitir('admin', 'operario'), async (req, res) => {
+  const m = await motoVisible(req.usuario, req.params.id as string);
+  if (!['VALIDADAS', 'ENVIADAS_TRANSITO', 'MATRICULADA'].includes(m.estado)) throw new ErrorHttp(409, 'El expediente se genera cuando las improntas están validadas.');
+  const improntas = await q(`SELECT i.*, u.nombre AS tomada_por FROM improntas i JOIN usuarios u ON u.id=i.usuario_id
+    WHERE motocicleta_id=$1 AND vigente ORDER BY tipo`, [m.id]);
+  await q("INSERT INTO improntas_historial (motocicleta_id,usuario_id,accion) VALUES ($1,$2,'EXPEDIENTE_DESCARGADO')", [m.id, req.usuario.id]);
+  res.type('application/pdf').attachment(`Expediente ${m.vin}.pdf`);
+  await expedientePdf(m, improntas, res);
+});

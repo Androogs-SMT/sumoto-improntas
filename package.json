@@ -1,0 +1,16 @@
+{
+  "name": "sumoto-improntas",
+  "private": true,
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "instalar": "npm install --prefix backend && npm install --prefix frontend",
+    "preparar": "node scripts/preparar.mjs",
+    "db": "docker compose up -d db",
+    "migrar": "npm run migrate --prefix backend && npm run seed --prefix backend",
+    "api": "npm run dev --prefix backend",
+    "web": "npm run dev --prefix frontend",
+    "web:movil": "npm run dev:movil --prefix frontend",
+    "compilar": "npm run build --prefix backend && npm run build --prefix frontend",
+    "test": "npm test --prefix backend"
+  }
+}

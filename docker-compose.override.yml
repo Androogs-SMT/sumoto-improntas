@@ -1,0 +1,5 @@
+# Ajuste local: el puerto 5432 ya lo usa el PostgreSQL instalado en Windows.
+# La base de Docker queda en 127.0.0.1:5433 (DATABASE_URL del backend ya lo refleja).
+services:
+  db:
+    ports: !override ["127.0.0.1:5433:5432"]
