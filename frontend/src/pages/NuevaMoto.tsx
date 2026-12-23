@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api, type Tipo } from '../lib/api';
+import { api, sesion, type Tipo } from '../lib/api';
 import { Camara } from '../components/Camara';
 
 interface Lectura { numero: string; legible: boolean; confianza: number; problemas: string[] }
@@ -11,8 +11,9 @@ const PASOS: { tipo: Tipo; nombre: string; ayuda: string }[] = [
   { tipo: 'MOTOR', nombre: 'motor', ayuda: 'Número de motor (opcional): igual de cerca y de frente, evitando el brillo del metal.' },
 ];
 
-// Las marcas que vende el concesionario; la última opción deja digitar otra.
-const MARCAS = ['Suzuki', 'Hero', 'Bajaj', 'AKT', 'Auteco', 'Fratelli', 'Otra'];
+// Catálogo completo del concesionario: lo usa el admin y los operarios sin marcas asignadas.
+// Un operario con marcas asignadas solo ve las suyas y no puede escribir otra.
+const CATALOGO = ['Suzuki', 'Hero', 'Bajaj', 'AKT', 'Honda', 'Auteco', 'Zontes', 'Ceronte', 'Victory', 'Kymco', 'Fratelli'];
 
 export function NuevaMoto() {
   const ir = useNavigate();
@@ -23,7 +24,10 @@ export function NuevaMoto() {
   const [paso, setPaso] = useState<'inicio' | 'camara' | 'leyendo' | 'confirmar' | 'formulario'>('inicio');
   const [actual, setActual] = useState(0); // índice en PASOS
   const [tomadas, setTomadas] = useState<Partial<Record<Tipo, Tomada>>>({});
-  const [marcaSel, setMarcaSel] = useState('Suzuki');
+  const usuarioActual = sesion.leer()?.usuario;
+  const restringido = usuarioActual?.rol !== 'admin' && !!usuarioActual?.marcas?.length;
+  const marcasUso = restringido ? usuarioActual!.marcas! : CATALOGO;
+  const [marcaSel, setMarcaSel] = useState(marcasUso[0]);
   const [marcaOtra, setMarcaOtra] = useState('');
   // El VIN es casi siempre el mismo número del chasis: se copia solo hasta que el asesor lo edite a mano.
   const vinRef = useRef<HTMLInputElement>(null);
@@ -131,7 +135,7 @@ export function NuevaMoto() {
             <div className="campo-marcas">
               <span>Marca</span>
               <div className="chips" role="group" aria-label="Marca">
-                {MARCAS.map((m) => <button key={m} type="button" className={`chip${marcaSel === m ? ' activo' : ''}`} onClick={() => setMarcaSel(m)}>{m}</button>)}
+                {(restringido ? marcasUso : [...marcasUso, 'Otra']).map((m) => <button key={m} type="button" className={`chip${marcaSel === m ? ' activo' : ''}`} onClick={() => setMarcaSel(m)}>{m}</button>)}
               </div>
               {marcaSel === 'Otra' && <input autoComplete="off" placeholder="Escriba la marca" value={marcaOtra} onChange={(e) => setMarcaOtra(e.target.value)} />}
               <input type="hidden" name="marca" value={marcaSel === 'Otra' ? marcaOtra : marcaSel} />

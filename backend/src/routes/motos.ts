@@ -180,6 +180,11 @@ motos.post('/lectura', permitir('admin', 'operario'), limiteLectura, subir.field
 motos.post('/', permitir('admin', 'operario'), subir.fields([{ name: 'foto_chasis', maxCount: 1 }, { name: 'foto_motor', maxCount: 1 }]), async (req, res) => {
   const d = Moto.parse(req.body);
   await validarCliente(req.usuario, d.cliente_id);
+  // Un operario con marcas asignadas solo registra esas; sin asignar no tiene restricción, y el admin registra cualquiera.
+  if (d.marca && req.usuario.rol === 'operario' && req.usuario.marcas.length) {
+    const permitida = req.usuario.marcas.some((m) => m.toLowerCase() === d.marca!.toLowerCase());
+    if (!permitida) throw new ErrorHttp(400, `La marca ${d.marca} no está entre sus marcas asignadas (${req.usuario.marcas.join(', ')}).`);
+  }
   const archivos = req.files as Record<string, Express.Multer.File[]> | undefined;
   const crudo = { CHASIS: archivos?.foto_chasis?.[0], MOTOR: archivos?.foto_motor?.[0] } as const;
   if (!crudo.CHASIS) throw new ErrorHttp(400, 'Falta la foto del chasis.');

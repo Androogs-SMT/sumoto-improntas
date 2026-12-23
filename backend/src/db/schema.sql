@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS usuarios (
   email text NOT NULL UNIQUE,
   password_hash text NOT NULL,
   rol text NOT NULL CHECK (rol IN ('admin','operario','cliente')),
+  marcas text[] NOT NULL DEFAULT '{}',   -- operario: las únicas marcas que puede registrar; vacío = sin restricción
   concesionario_id uuid NOT NULL REFERENCES concesionarios(id),
   activo boolean NOT NULL DEFAULT true,
   creado_en timestamptz NOT NULL DEFAULT now()
@@ -75,3 +76,5 @@ ALTER TABLE motocicletas ALTER COLUMN marca DROP NOT NULL;
 ALTER TABLE motocicletas ALTER COLUMN modelo DROP NOT NULL;
 ALTER TABLE motocicletas ALTER COLUMN color DROP NOT NULL;
 ALTER TABLE motocicletas ALTER COLUMN factura_numero DROP NOT NULL;
+
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS marcas text[] NOT NULL DEFAULT '{}';

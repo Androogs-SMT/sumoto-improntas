@@ -153,3 +153,8 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .filtros .agrupar input { width: 22px; height: 22px; accent-color: var(--azul); cursor: pointer; }
 .grupo-modelo h2 { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; margin: 1.2rem 0 0; padding: .35rem .15rem; border-bottom: 3px solid var(--azul); font: 600 1.15rem 'Roboto Condensed'; color: var(--azul); text-transform: uppercase; letter-spacing: .02em; }
 .grupo-modelo h2 span { font: 500 .82rem Roboto; color: var(--suave); text-transform: none; }
+
+/* Asignación de marcas a asesores */
+.acciones-fila { display: flex; gap: .5rem; flex-wrap: wrap; }
+.editor-marcas { flex-basis: 100%; display: grid; gap: .6rem; padding: .6rem 0 .2rem; }
+.usuarios li { flex-wrap: wrap; }

@@ -4,7 +4,7 @@ import { config } from './config.js';
 import { q } from './db/pool.js';
 
 export type Rol = 'admin' | 'operario' | 'cliente';
-export interface Usuario { id: string; nombre: string; email: string; rol: Rol; concesionario_id: string }
+export interface Usuario { id: string; nombre: string; email: string; rol: Rol; concesionario_id: string; marcas: string[] }
 declare global { namespace Express { interface Request { usuario: Usuario } } }
 
 export class ErrorHttp extends Error {
@@ -20,7 +20,7 @@ export async function autenticar(req: Request, _res: Response, next: NextFunctio
   try { id = (jwt.verify(token, config.JWT_SECRET, { algorithms: ['HS256'] }) as { sub: string }).sub; }
   catch { throw new ErrorHttp(401, 'La sesión venció. Ingrese de nuevo.'); }
   // Se consulta en cada petición: desactivar un usuario corta su acceso de inmediato.
-  const [u] = await q<Usuario>('SELECT id,nombre,email,rol,concesionario_id FROM usuarios WHERE id=$1 AND activo', [id]);
+  const [u] = await q<Usuario>('SELECT id,nombre,email,rol,concesionario_id,marcas FROM usuarios WHERE id=$1 AND activo', [id]);
   if (!u) throw new ErrorHttp(401, 'Usuario inactivo.');
   req.usuario = u;
   next();

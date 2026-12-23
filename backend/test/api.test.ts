@@ -24,7 +24,7 @@ const ids: Record<string, string> = {};
 let moto = '';
 const api = (quien: string) => {
   const h = { Authorization: `Bearer ${tok[quien]}` };
-  return { get: (u: string) => request(app).get(u).set(h), post: (u: string) => request(app).post(u).set(h) };
+  return { get: (u: string) => request(app).get(u).set(h), post: (u: string) => request(app).post(u).set(h), patch: (u: string) => request(app).patch(u).set(h) };
 };
 // Las capturas (registro posterior o retomas) son de una sola foto.
 const capturar = (quien: string, tipo: string, foto = nitida, captura = randomUUID()) =>
@@ -206,6 +206,40 @@ test('registro mínimo: solo foto y número de chasis; el VIN se copia del chasi
     .field('numero_chasis', 'CHMIN001XYZ').field('captura_chasis', randomUUID())
     .attach('foto_chasis', nitida, 'c.jpg');
   assert.equal(repetido.status, 409);
+});
+
+test('marcas por asesor: solo registra las asignadas; el login acepta usuario sin correo', async () => {
+  // el admin crea un operario limitado a Hero y Fratelli
+  // en producción los asesores quedan como usuario.<marca>@sumoto.com.co: con el usuario a secas basta para entrar
+  const creado = await api('admin').post('/api/usuarios').send({ nombre: 'Asesor Hero', email: 'usuario.hero@sumoto.com.co', password: 'clave-temporal-1', rol: 'operario', marcas: ['Hero', 'Fratelli'] });
+  assert.equal(creado.status, 201, creado.text);
+  assert.deepEqual(creado.body.marcas, ['Hero', 'Fratelli']);
+  const login = await request(app).post('/api/auth/login').send({ email: 'usuario.hero', password: 'clave-temporal-1' });
+  assert.equal(login.status, 200, login.text);
+  assert.deepEqual(login.body.usuario.marcas, ['Hero', 'Fratelli']);
+  const loginCompleto = await request(app).post('/api/auth/login').send({ email: 'usuario.hero@sumoto.com.co', password: 'clave-temporal-1' });
+  assert.equal(loginCompleto.status, 200);
+  tok.hero = login.body.token;
+
+  // registra Hero sin problema; Suzuki se rechaza con el listado de sus marcas; sin marca también puede
+  const conHero = await registrar('hero', { motor: null, extra: { vin: 'TESTVNH12345678901', marca: 'Hero', numero_motor: '', captura_motor: '' } });
+  assert.equal(conHero.status, 201, conHero.text);
+  const m1 = (await api('hero').get(`/api/motos/${conHero.body.id}`)).body;
+  assert.equal(m1.marca, 'Hero');
+  const conSuzuki = await registrar('hero', { motor: null, extra: { vin: 'TESTVNH12345678902', marca: 'Suzuki', numero_motor: '', captura_motor: '' } });
+  assert.equal(conSuzuki.status, 400);
+  assert.match(conSuzuki.body.error, /Hero, Fratelli/);
+  const sinMarca = await registrar('hero', { motor: null, extra: { vin: 'TESTVNH12345678903', marca: '', numero_motor: '', captura_motor: '' } });
+  assert.equal(sinMarca.status, 201, sinMarca.text);
+
+  // el admin le cambia las marcas y ahora sí puede Suzuki
+  const patch = await api('admin').patch(`/api/usuarios/${creado.body.id}`).send({ marcas: ['Suzuki'] });
+  assert.equal(patch.status, 200, patch.text);
+  const conSuzuki2 = await registrar('hero', { motor: null, extra: { vin: 'TESTVNH12345678904', marca: 'Suzuki', numero_motor: '', captura_motor: '' } });
+  assert.equal(conSuzuki2.status, 201, conSuzuki2.text);
+  // el admin no tiene restricción de marca
+  const adminCualquiera = await registrar('admin', { motor: null, extra: { vin: 'TESTVNH12345678905', marca: 'Marca Inventada', numero_motor: '', captura_motor: '' } });
+  assert.equal(adminCualquiera.status, 201, adminCualquiera.text);
 });
 
 test('exportar inventario a Excel: contenido, selección de motos y permisos', async () => {
