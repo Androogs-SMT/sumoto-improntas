@@ -147,3 +147,9 @@ legend { float: left; width: 100%; grid-column: 1 / -1; font-weight: 700; color:
 .elegir-moto input, .todas input { width: 24px; height: 24px; accent-color: var(--azul); cursor: pointer; }
 .todas { display: flex; align-items: center; gap: .55rem; padding: .5rem .2rem; font-weight: 500; font-size: .92rem; cursor: pointer; }
 button:disabled { opacity: .45; cursor: not-allowed; }
+
+/* Vista agrupada por modelo */
+.filtros .agrupar { display: flex; align-items: center; gap: .5rem; align-self: end; padding-bottom: .8rem; font-weight: 500; font-size: .92rem; cursor: pointer; }
+.filtros .agrupar input { width: 22px; height: 22px; accent-color: var(--azul); cursor: pointer; }
+.grupo-modelo h2 { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; margin: 1.2rem 0 0; padding: .35rem .15rem; border-bottom: 3px solid var(--azul); font: 600 1.15rem 'Roboto Condensed'; color: var(--azul); text-transform: uppercase; letter-spacing: .02em; }
+.grupo-modelo h2 span { font: 500 .82rem Roboto; color: var(--suave); text-transform: none; }

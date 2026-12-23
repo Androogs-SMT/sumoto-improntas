@@ -13,6 +13,7 @@ export function Motos() {
   const [busca, setBusca] = useState('');
   const [estado, setEstado] = useState('');
   const [elegidas, setElegidas] = useState<Set<string>>(new Set());
+  const [porModelo, setPorModelo] = useState(false);
   const alternar = (id: string) => setElegidas((e) => {
     const n = new Set(e);
     if (n.has(id)) n.delete(id); else n.add(id);
@@ -35,6 +36,38 @@ export function Motos() {
 
   const texto = busca.toLowerCase();
   const lista = motos?.filter((m) => (!estado || m.estado === estado) && `${m.vin} ${m.placa ?? ''} ${m.factura_numero ?? ''} ${m.modelo ?? ''}`.toLowerCase().includes(texto));
+
+  // Vista por modelo: cada moto en el área del modelo que se le asignó al registrarla.
+  // La misma palabra con distinta capitalización ("Gixxer"/"gixxer") es un solo grupo; las sin modelo van al final.
+  const grupos = porModelo && lista ? (() => {
+    const mapa = new Map<string, { nombre: string; ms: MotoResumen[] }>();
+    for (const m of lista) {
+      const nombre = m.modelo?.trim() || 'Sin modelo';
+      const clave = nombre.toLowerCase();
+      if (!mapa.has(clave)) mapa.set(clave, { nombre, ms: [] });
+      mapa.get(clave)!.ms.push(m);
+    }
+    return [...mapa.values()].sort((a, b) => {
+      if (a.nombre === 'Sin modelo') return 1;
+      if (b.nombre === 'Sin modelo') return -1;
+      return a.nombre.localeCompare(b.nombre, 'es');
+    });
+  })() : null;
+
+  const fila = (m: MotoResumen) => (
+    <li key={m.id}>
+      {rol !== 'cliente' && (
+        <label className="elegir-moto" aria-label={`Elegir ${m.vin} para exportar`}>
+          <input type="checkbox" checked={elegidas.has(m.id)} onChange={() => alternar(m.id)} />
+        </label>
+      )}
+      <Link to={`/motos/${m.id}`}>
+        <div><strong>{[m.marca, m.modelo].filter(Boolean).join(' ') || m.vin}</strong><span>{[m.color, m.factura_numero && `factura ${m.factura_numero}`].filter(Boolean).join(', ')}</span></div>
+        <Grabado valor={m.vin} />
+        <div className="lista-estado"><Estado e={m.estado} /><span>{m.aprobadas} de 2 aprobadas</span></div>
+      </Link>
+    </li>
+  );
 
   return (
     <>
@@ -59,6 +92,7 @@ export function Motos() {
         <div className="filtros">
           <label>Buscar<input type="search" placeholder="VIN, placa, factura o modelo" value={busca} onChange={(e) => setBusca(e.target.value)} /></label>
           <label>Estado<select value={estado} onChange={(e) => setEstado(e.target.value)}><option value="">Todos</option>{Object.entries(ESTADOS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+          <label className="agrupar"><input type="checkbox" checked={porModelo} onChange={(e) => setPorModelo(e.target.checked)} /> Agrupar por modelo</label>
         </div>
       )}
       {error && <p className="error" role="alert">{error}</p>}
@@ -75,22 +109,14 @@ export function Motos() {
           Elegir todas las de la lista{elegidas.size > 0 ? ` (${elegidas.size} elegida${elegidas.size === 1 ? '' : 's'})` : ''}
         </label>
       )}
-      <ul className="lista">
-        {lista?.map((m) => (
-          <li key={m.id}>
-            {rol !== 'cliente' && (
-              <label className="elegir-moto" aria-label={`Elegir ${m.vin} para exportar`}>
-                <input type="checkbox" checked={elegidas.has(m.id)} onChange={() => alternar(m.id)} />
-              </label>
-            )}
-            <Link to={`/motos/${m.id}`}>
-              <div><strong>{[m.marca, m.modelo].filter(Boolean).join(' ') || m.vin}</strong><span>{[m.color, m.factura_numero && `factura ${m.factura_numero}`].filter(Boolean).join(', ')}</span></div>
-              <Grabado valor={m.vin} />
-              <div className="lista-estado"><Estado e={m.estado} /><span>{m.aprobadas} de 2 aprobadas</span></div>
-            </Link>
-          </li>
-        ))}
-      </ul>
+      {grupos ? grupos.map((g) => (
+        <section key={g.nombre} className="grupo-modelo">
+          <h2>{g.nombre}<span>{g.ms.length} moto{g.ms.length === 1 ? '' : 's'}</span></h2>
+          <ul className="lista">{g.ms.map(fila)}</ul>
+        </section>
+      )) : (
+        <ul className="lista">{lista?.map(fila)}</ul>
+      )}
     </>
   );
 }
