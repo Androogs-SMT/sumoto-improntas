@@ -11,23 +11,66 @@ await q(`INSERT INTO usuarios (nombre,email,password_hash,rol,concesionario_id)
   VALUES ('Administrador',$1,$2,'admin',$3) ON CONFLICT (email) DO NOTHING`, [email, await bcrypt.hash(clave, 12), c.id]);
 console.log(`Administrador disponible: ${email}`);
 
-// Asesores del patio: cada uno registra solo las marcas que tiene asignadas.
-// La clave inicial es la misma para todos (se puede sobreescribir con OPERARIO_PASSWORD); cámbiela en cuanto entren.
-const OPERARIOS: [string, string, string[]][] = [
-  ['usuario.hero', 'Asesor Hero', ['Hero', 'Fratelli']],
-  ['usuario.suzuki', 'Asesor Suzuki', ['Suzuki']],
-  ['usuario.auteco', 'Asesor Auteco', ['Auteco', 'Zontes', 'Ceronte', 'Victory', 'Kymco']],
-  ['usuario.bajaj', 'Asesor Bajaj', ['Bajaj']],
-  ['usuario.honda', 'Asesor Honda', ['Honda']],
-  ['usuario.akt', 'Asesor AKT', ['AKT']],
+// Asesores comerciales: cada uno entra con su usuario nombre.apellido y la cédula como clave inicial,
+// y registra solo las marcas de su centro de trabajo. La siembra es idempotente: no pisa claves ya cambiadas.
+const ASESORES: [string, string, string, string[]][] = [
+  ['alejandra.amezquita', 'Amezquita Maira Alejandra', '1192800537', ['Suzuki']],
+  ['alejandra.arcila', 'Arcila Arango Alejandra', '1113670027', ['Suzuki']],
+  ['alethza.ramirez', 'Ramirez Hoyos Alethza', '1114623390', ['Bajaj']],
+  ['angelica.ulcue', 'Ulcue Sanchez Angelica Maria', '1107512071', ['Auteco', 'Zontes', 'Ceronte', 'Victory', 'Kymco']],
+  ['claudia.calle', 'Calle Orjuela Claudia Lorena', '1113622073', ['AKT']],
+  ['claudia.serna', 'Serna Alvarez Claudia Yasmin', '67018103', ['Suzuki']],
+  ['cynthia.garcia', 'Garcia Varela Cynthia Antonella', '1007700377', ['Suzuki']],
+  ['daniel.forero', 'Forero Robayo Daniel Felipe', '1112389235', ['Hero', 'Fratelli']],
+  ['daniela.pena', 'Peña Lopez Daniela', '1113680899', ['Suzuki']],
+  ['daniela.vargas', 'Vargas Novoa Daniela Alejandra', '1052094947', ['Hero', 'Fratelli']],
+  ['diana.pineda', 'Pineda Cardona Diana', '66906626', ['AKT']],
+  ['diana.sanchez', 'Sanchez Quesada Diana Marcela', '1112223490', ['Suzuki']],
+  ['eduardo.polo', 'Polo Valencia Eduardo Luis', '1081797805', ['AKT']],
+  ['francis.murillo', 'Murillo Nieves Francis Cristina', '1107068271', ['Suzuki']],
+  ['fredy.getial', 'Getial Guerron Fredy Enrique', '1112222419', ['AKT']],
+  ['gina.alzate', 'Alzate Cardona Gina Vansessa', '1143855802', ['Bajaj']],
+  ['helen.campo', 'Campo Bastidas Helen Julieth', '1144092905', ['Suzuki']],
+  ['jackelinne.delgado', 'Delgado Aristizabal Jackelinne', '67017403', ['Hero', 'Fratelli']],
+  ['jaiver.cano', 'Cano Cardenas Jaiver', '1192780302', ['AKT']],
+  ['javier.bravo', 'Bravo Ardiles Javier Jose', '5141926', ['Suzuki']],
+  ['jenny.velasquez', 'Velasquez Maya Jenny Marcela', '1114896043', ['Honda']],
+  ['jessica.rodriguez', 'Rodriguez Parra Jessica Alexandra', '1112219625', ['Suzuki']],
+  ['jhon.rosero', 'Rosero Morales Jhon Anderson', '1113539265', ['Suzuki']],
+  ['juliana.duran', 'Duran Ordoñez Juliana', '1192811503', ['Hero', 'Fratelli']],
+  ['kerlin.riascos', 'Riascos Pizarro Kerlin Yuliana', '1006217193', ['Suzuki']],
+  ['laura.marin', 'Marin Guzman Laura Maria', '1115083176', ['AKT']],
+  ['leydi.marulanda', 'Marulanda Martinez Leydi Jovanna', '31582897', ['Auteco', 'Zontes', 'Ceronte', 'Victory', 'Kymco']],
+  ['luisa.jaramillo', 'Jaramillo Mora Luisa Fernanda', '1113669806', ['Bajaj']],
+  ['magali.escobar', 'Escobar Villamil Magali', '1114835617', ['Suzuki']],
+  ['magda.garcia', 'Garcia Jaramillo Magda Yuliet', '66782057', ['AKT']],
+  ['maria.ospina', 'Ospina Cuellar Maria de los Angeles', '1113658906', ['Hero', 'Fratelli']],
+  ['maria.pineda', 'Pineda Chamorro Maria Vanessa', '1113658768', ['AKT']],
+  ['maryuri.lopez', 'Lopez Alegria Maryuri', '1130658033', ['AKT']],
+  ['milton.zapata', 'Zapata Guerrero Milton Alberto', '1144056688', ['Suzuki']],
+  ['nasly.hoyos', 'Hoyos Lasso Nasly Amparo', '1113514192', ['AKT']],
+  ['octavio.quintero', 'Quintero Ospina Octavio Felipe', '14699943', ['AKT']],
+  ['ronaldo.ayala', 'Ayala Perdomo Ronaldo', '1006331482', ['Suzuki']],
+  ['sandra.ospina', 'Ospina Martinez Sandra Lorena', '66658716', ['Suzuki']],
+  ['steven.hernandez', 'Hernandez Arroyo Steven Andres', '1113656022', ['AKT']],
+  ['tatianna.rojas', 'Rojas Mora Tatianna', '1130679688', ['Bajaj']],
+  ['valeria.villalobos', 'Villalobos Caicedo Valeria', '1113639537', ['AKT']],
+  ['victoria.soto', 'Soto Diago Victoria', '1114900044', ['Honda']],
+  ['yurani.perea', 'Perea Guerrero Yurani', '66661453', ['AKT']],
+  ['yuri.carvajal', 'Carvajal Muñoz Yuri Tatiana', '1061796473', ['Suzuki']],
+  ['zamira.montenegro', 'Montenegro Murillo Zamira Isabel', '1113661825', ['Bajaj']],
 ];
-const claveOp = process.env.OPERARIO_PASSWORD || 'Sumoto12345';
-if (claveOp.length >= 10) {
-  const hashOp = await bcrypt.hash(claveOp, 12);
-  for (const [correo, nombre, marcas] of OPERARIOS) {
-    await q(`INSERT INTO usuarios (nombre,email,password_hash,rol,marcas,concesionario_id) VALUES ($1,$2,$3,'operario',$4,$5)
-      ON CONFLICT (email) DO NOTHING`, [nombre, `${correo}@sumoto.com.co`, hashOp, marcas, c.id]);
-  }
-  console.log('Asesores del patio disponibles (usuario.<marca>@sumoto.com.co).');
+for (const [usuario, nombre, cedula, marcas] of ASESORES) {
+  const correo = `${usuario}@sumoto.com.co`;
+  const [existe] = await q('SELECT 1 FROM usuarios WHERE email=$1', [correo]);
+  if (existe) continue;
+  await q(`INSERT INTO usuarios (nombre,email,password_hash,rol,marcas,concesionario_id) VALUES ($1,$2,$3,'operario',$4,$5)`,
+    [nombre, correo, await bcrypt.hash(cedula, 12), marcas, c.id]);
 }
+console.log(`${ASESORES.length} asesores comerciales verificados (nombre.apellido, clave: su cédula).`);
+
+// Las cuentas genéricas del arranque quedan desactivadas: el registro ya es personal por asesor.
+await q("UPDATE usuarios SET activo=false WHERE rol='operario' AND email = ANY($1)",
+  [['usuario.hero@sumoto.com.co','usuario.suzuki@sumoto.com.co','usuario.auteco@sumoto.com.co','usuario.bajaj@sumoto.com.co','usuario.honda@sumoto.com.co','usuario.akt@sumoto.com.co']]);
+
 await pool.end();
