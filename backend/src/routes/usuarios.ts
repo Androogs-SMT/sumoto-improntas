@@ -36,20 +36,25 @@ usuarios.get('/', permitir('admin', 'operario'), async (req, res) => {
     ${soloClientes ? "AND rol='cliente' AND activo" : ''} ORDER BY nombre`, [req.usuario.concesionario_id]));
 });
 
+// Solo el administrador maestro (sin marcas asignadas) crea y edita administradores y operarios.
+// Los jefes comerciales son admin con marcas: administran el inventario de sus marcas, no los usuarios.
+const maestro = (u: { rol: string; marcas?: string[] | null }) => u.rol === 'admin' && !u.marcas?.length;
+
 usuarios.post('/', permitir('admin', 'operario'), async (req, res) => {
   const d = z.object({
     nombre: z.string().trim().min(3), email: z.string().email(), password: z.string().min(10),
     rol: z.enum(['admin', 'operario', 'cliente']), marcas: z.array(z.string().trim().min(1)).max(30).default([]),
   }).parse(req.body);
-  if (req.usuario.rol === 'operario' && d.rol !== 'cliente') throw new ErrorHttp(403, 'Un operario solo puede crear clientes.');
-  // Las marcas solo tienen sentido en operarios: son las que pueden registrar.
-  const marcas = d.rol === 'operario' ? [...new Set(d.marcas)] : [];
+  if (d.rol !== 'cliente' && !maestro(req.usuario)) throw new ErrorHttp(403, 'Solo el administrador maestro puede crear operarios y administradores.');
+  // Las marcas tienen sentido en operarios (lo que registran) y en admins (las marcas de su jefatura).
+  const marcas = d.rol === 'cliente' ? [] : [...new Set(d.marcas)];
   const [u] = await q(`INSERT INTO usuarios (nombre,email,password_hash,rol,marcas,concesionario_id) VALUES ($1,$2,$3,$4,$5,$6)
     RETURNING id,nombre,email,rol,activo,marcas`, [d.nombre, d.email.toLowerCase(), await bcrypt.hash(d.password, 12), d.rol, marcas, req.usuario.concesionario_id]);
   res.status(201).json(u);
 });
 
 usuarios.patch('/:id', permitir('admin'), async (req, res) => {
+  if (!maestro(req.usuario)) throw new ErrorHttp(403, 'Solo el administrador maestro puede editar usuarios.');
   const d = z.object({
     activo: z.boolean().optional(),
     marcas: z.array(z.string().trim().min(1)).max(30).optional(),

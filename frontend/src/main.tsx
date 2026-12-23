@@ -40,7 +40,7 @@ function App() {
         <img src="/brand/logo-blanco.png" alt="SUMOTO S.A." />
         <nav>
           <NavLink to="/" end>Motos</NavLink>
-          {interno && <NavLink to="/usuarios">{s.usuario.rol === 'admin' ? 'Usuarios' : 'Clientes'}</NavLink>}
+          {interno && <NavLink to="/usuarios">{s.usuario.rol === 'admin' && !s.usuario.marcas?.length ? 'Usuarios' : 'Clientes'}</NavLink>}
           <NavLink to="/cuenta">Mi cuenta</NavLink>
           <button onClick={async () => { if ((await pendientes().catch(() => [])).length && !confirm('Hay capturas sin enviar. Quedarán en este teléfono hasta que usted vuelva a ingresar. ¿Salir?')) return; sesion.cerrar(); }}>Salir</button>
         </nav>

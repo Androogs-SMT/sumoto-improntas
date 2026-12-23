@@ -69,6 +69,24 @@ for (const [usuario, nombre, cedula, marcas] of ASESORES) {
 }
 console.log(`${ASESORES.length} asesores comerciales verificados (nombre.apellido, clave: su cédula).`);
 
+// Jefes comerciales: administran el inventario de las marcas de su jefatura (verificar, cotejar, exportar),
+// sin gestión de usuarios. Las marcas cubren las de los asesores de su centro de trabajo.
+const JEFES: [string, string, string, string[]][] = [
+  ['diana.castillo', 'Castillo Londoño Diana Mercedes', '1116250963', ['Suzuki']],
+  ['jefferson.diaz', 'Diaz Martinez Jefferson', '1144141364', ['Hero', 'Fratelli']],
+  ['katherine.cuevas', 'Cuevas Morales Katherine', '1113689454', ['Suzuki', 'AKT']],
+  ['luis.benitez', 'Benitez Rondon Luis Felipe', '1116246691', ['Auteco', 'Zontes', 'Ceronte', 'Victory', 'Kymco']],
+  ['miller.solarte', 'Solarte Ibarra Miller Orlando', '14696449', ['AKT']],
+];
+for (const [usuario, nombre, cedula, marcas] of JEFES) {
+  const correo = `${usuario}@sumoto.com.co`;
+  const [existe] = await q('SELECT 1 FROM usuarios WHERE email=$1', [correo]);
+  if (existe) continue;
+  await q(`INSERT INTO usuarios (nombre,email,password_hash,rol,marcas,concesionario_id) VALUES ($1,$2,$3,'admin',$4,$5)`,
+    [nombre, correo, await bcrypt.hash(cedula, 12), marcas, c.id]);
+}
+console.log(`${JEFES.length} jefes comerciales verificados (admin de sus marcas, clave: su cédula).`);
+
 // Las cuentas genéricas del arranque se borran: el registro ya es personal por asesor.
 // Si alguna llegara a tener motos o capturas a su nombre, no se puede borrar sin romper la trazabilidad: queda desactivada.
 const GENERICAS = ['usuario.hero@sumoto.com.co','usuario.suzuki@sumoto.com.co','usuario.auteco@sumoto.com.co','usuario.bajaj@sumoto.com.co','usuario.honda@sumoto.com.co','usuario.akt@sumoto.com.co'];

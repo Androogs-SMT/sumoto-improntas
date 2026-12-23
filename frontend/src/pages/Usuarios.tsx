@@ -23,6 +23,8 @@ const alternarEn = (f: Dispatch<SetStateAction<Set<string>>>) => (m: string) =>
 
 export function Usuarios() {
   const { usuario } = sesion.leer()!;
+  // El jefe comercial es admin de sus marcas, pero el personal lo gestiona solo el administrador maestro.
+  const maestro = usuario.rol === 'admin' && !usuario.marcas?.length;
   const [filas, setFilas] = useState<Fila[]>([]);
   const [msg, setMsg] = useState<{ ok: boolean; texto: string }>();
   const [rolNuevo, setRolNuevo] = useState('cliente');
@@ -55,13 +57,13 @@ export function Usuarios() {
 
   return (
     <>
-      <h1>{usuario.rol === 'admin' ? 'Usuarios' : 'Clientes'}</h1>
+      <h1>{maestro ? 'Usuarios' : 'Clientes'}</h1>
       <form className="formulario" onSubmit={crear}>
         <fieldset><legend>Crear cuenta</legend>
           <label>Nombre completo<input name="nombre" required minLength={3} /></label>
           <label>Correo<input name="email" type="email" required /></label>
           <label>Contraseña temporal (10 o más caracteres)<input name="password" type="password" required minLength={10} autoComplete="new-password" /></label>
-          <label>Rol<select name="rol" value={rolNuevo} onChange={(e) => setRolNuevo(e.target.value)}><option value="cliente">Cliente</option>{usuario.rol === 'admin' && <><option value="operario">Operario</option><option value="admin">Administrador</option></>}</select></label>
+          <label>Rol<select name="rol" value={rolNuevo} onChange={(e) => setRolNuevo(e.target.value)}><option value="cliente">Cliente</option>{maestro && <><option value="operario">Operario</option><option value="admin">Administrador</option></>}</select></label>
           {rolNuevo === 'operario' && (
             <div className="campo-marcas">
               <span>Marcas que puede registrar (si no elige ninguna, podrá registrar todas)</span>
@@ -75,7 +77,7 @@ export function Usuarios() {
       <ul className="lista usuarios">
         {filas.map((f) => (
           <li key={f.id}><div><strong>{f.nombre}</strong><span>{f.email}, {f.rol}{f.activo ? '' : ', inactivo'}{f.rol === 'operario' ? ` — marcas: ${f.marcas?.length ? f.marcas.join(', ') : 'todas'}` : ''}</span></div>
-            {usuario.rol === 'admin' && (
+            {maestro && (
               <div className="acciones-fila">
                 {f.rol === 'operario' && (
                   <button className="boton" onClick={() => { setEditando(editando === f.id ? null : f.id); setMarcasEdicion(new Set(f.marcas ?? [])); }}>

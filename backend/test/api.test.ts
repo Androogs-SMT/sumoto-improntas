@@ -203,6 +203,61 @@ test('el listado dice quién registró cada moto y cuándo', async () => {
   }
 });
 
+test('edición de datos: el dueño edita su moto, otro operario no la alcanza', async () => {
+  const r = await registrar('op1', { extra: { vin: 'EDITVIN1234567890', numero_chasis: 'CHEDIT001AA', factura_numero: 'F-ED' } });
+  assert.equal(r.status, 201, r.text);
+  const id = r.body.id;
+  // El dueño completa datos después de creada.
+  const ed = await api('op1').patch(`/api/motos/${id}`).send({ modelo: 'Gixxer 250', color: 'Negro', placa: 'xyz99', manifiesto_numero: 'M-1' });
+  assert.equal(ed.status, 204, ed.text);
+  const m = (await api('op1').get(`/api/motos/${id}`)).body;
+  assert.equal(m.modelo, 'Gixxer 250');
+  assert.equal(m.placa, 'XYZ99'); // la placa queda en mayúsculas
+  assert.equal(m.manifiesto_numero, 'M-1');
+  assert.ok(m.historial.some((h: { accion: string }) => h.accion === 'DATOS_EDITADOS'));
+  // Texto vacío borra el dato; el VIN no se puede vaciar.
+  assert.equal((await api('op1').patch(`/api/motos/${id}`).send({ color: '' })).status, 204);
+  assert.equal((await api('op1').get(`/api/motos/${id}`)).body.color, null);
+  assert.equal((await api('op1').patch(`/api/motos/${id}`).send({ vin: '' })).status, 400);
+  assert.equal((await api('op1').patch(`/api/motos/${id}`).send({ vin: 'TESTVN12345678901' })).status, 409); // repetido
+  // Otro operario ni siquiera la ve: no la puede editar.
+  assert.equal((await api('op2').patch(`/api/motos/${id}`).send({ modelo: 'Intruso' })).status, 404);
+  assert.equal((await api('op1').get(`/api/motos/${id}`)).body.modelo, 'Gixxer 250');
+});
+
+test('jefe comercial: ve lo de los asesores de sus marcas, no lo demás; no gestiona usuarios', async () => {
+  // Un asesor Hero y su jefe; el operario de siempre (op1) no tiene marcas: es invisible para todos los jefes.
+  const hash = await bcrypt.hash(clave, 4);
+  const [c] = await q('SELECT id FROM concesionarios LIMIT 1');
+  await q("INSERT INTO usuarios (nombre,email,password_hash,rol,marcas,concesionario_id) VALUES ('Asesor Hero','ophero@t.co',$1,'operario',$2,$3)", [hash, ['Hero', 'Fratelli'], c.id]);
+  await q("INSERT INTO usuarios (nombre,email,password_hash,rol,marcas,concesionario_id) VALUES ('Jefe Hero','jefehero@t.co',$1,'admin',$2,$3)", [hash, ['Hero'], c.id]);
+  tok.ophero = (await request(app).post('/api/auth/login').send({ email: 'ophero@t.co', password: clave })).body.token;
+  tok.jefehero = (await request(app).post('/api/auth/login').send({ email: 'jefehero@t.co', password: clave })).body.token;
+
+  // El asesor Hero registra una moto: el jefe la ve en la lista y en el detalle, y la puede editar.
+  const r = await registrar('ophero', { extra: { vin: 'HEROVIN1234567890', numero_chasis: 'CHHERO001AA', marca: 'Hero', factura_numero: 'F-H1' } });
+  assert.equal(r.status, 201, r.text);
+  const listaJefe = (await api('jefehero').get('/api/motos')).body;
+  assert.ok(listaJefe.some((m: { id: string }) => m.id === r.body.id), 'el jefe no ve la moto de su asesor');
+  assert.ok(!listaJefe.some((m: { vin: string }) => m.vin === 'TESTVN12345678901'), 'el jefe ve motos de operarios sin sus marcas');
+  assert.equal((await api('jefehero').get(`/api/motos/${r.body.id}`)).status, 200);
+  assert.equal((await api('jefehero').patch(`/api/motos/${r.body.id}`).send({ modelo: 'Xpulse 200' })).status, 204);
+  // El jefe exporta: el alcance de la exportación es el mismo de la lista.
+  const excelJefe = await api('jefehero').post('/api/motos/exportar.xlsx').send({});
+  assert.equal(excelJefe.status, 200);
+  // El asesor restringido no registra fuera de sus marcas ni edita hacia otra.
+  assert.equal((await registrar('ophero', { extra: { vin: 'HEROVIN1234567891', numero_chasis: 'CHHERO002AA', marca: 'Suzuki' } })).status, 400);
+  assert.equal((await api('ophero').patch(`/api/motos/${r.body.id}`).send({ marca: 'Suzuki' })).status, 400);
+  assert.equal((await api('ophero').patch(`/api/motos/${r.body.id}`).send({ marca: 'Fratelli' })).status, 204);
+  // El jefe crea clientes pero no operarios ni administradores, y no edita usuarios.
+  assert.equal((await api('jefehero').post('/api/usuarios').send({ nombre: 'Cliente De Jefe', email: 'cli.jefe@t.co', password: clave, rol: 'cliente' })).status, 201);
+  assert.equal((await api('jefehero').post('/api/usuarios').send({ nombre: 'Intruso Op', email: 'intruso.op@t.co', password: clave, rol: 'operario' })).status, 403);
+  assert.equal((await api('jefehero').patch(`/api/usuarios/${ids.op1}`).send({ activo: false })).status, 403);
+  // El administrador maestro sigue viendo todo.
+  const listaAdmin = (await api('admin').get('/api/motos')).body;
+  assert.ok(listaAdmin.length > listaJefe.length, 'el maestro debe ver más motos que el jefe');
+});
+
 test('operario no puede crear administradores', async () => {
   const r = await api('op1').post('/api/usuarios').send({ nombre: 'Intruso', email: 'x@t.co', password: clave, rol: 'admin' });
   assert.equal(r.status, 403);

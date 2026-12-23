@@ -6,6 +6,7 @@ import { Camara } from '../components/Camara';
 import { Estado, Foto, Grabado, Progreso } from '../components/Comunes';
 
 const TIPOS: { tipo: Tipo; nombre: string }[] = [{ tipo: 'CHASIS', nombre: 'Chasis' }, { tipo: 'MOTOR', nombre: 'Motor' }];
+const CATALOGO = ['Suzuki', 'Hero', 'Bajaj', 'AKT', 'Honda', 'Auteco', 'Zontes', 'Ceronte', 'Victory', 'Kymco', 'Fratelli'];
 
 export function Detalle() {
   const { id } = useParams() as { id: string };
@@ -15,12 +16,19 @@ export function Detalle() {
   const [cola, setCola] = useState<Captura[]>([]);
   const [error, setError] = useState('');
   const [captura, setCaptura] = useState<{ tipo: Tipo }>();
+  const [editando, setEditando] = useState(false);
+  const [clientes, setClientes] = useState<{ id: string; nombre: string; email: string }[]>([]);
 
   const cargar = useCallback(() => {
     api.getConCopia<Moto>(`/motos/${id}`).then(setMoto).catch((e) => setError(e.message));
     pendientes().then((p) => setCola(p.filter((c) => c.moto_id === id))).catch(() => {});
   }, [id]);
   useEffect(() => { cargar(); addEventListener('cola', cargar); return () => removeEventListener('cola', cargar); }, [cargar]);
+  useEffect(() => {
+    if (!interno) return;
+    api.get<{ id: string; nombre: string; email: string; rol: string; activo: boolean }[]>('/usuarios')
+      .then((u) => setClientes(u.filter((x) => x.rol === 'cliente' && x.activo))).catch(() => {});
+  }, [interno]);
 
   async function terminar(tipo: Tipo, foto: Blob, contexto?: Blob) {
     setCaptura(undefined); setError('');
@@ -37,6 +45,11 @@ export function Detalle() {
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   });
   const expediente = () => descargarPdf(`/motos/${id}/expediente.pdf`, `Expediente ${moto!.vin}.pdf`);
+  const guardarDatos = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const datos = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
+    accion(async () => { await api.enviar('PATCH', `/motos/${id}`, datos); setEditando(false); });
+  };
 
   if (!moto) return error ? <p className="error" role="alert">{error}</p> : <p>Cargando…</p>;
   return (
@@ -83,10 +96,39 @@ export function Detalle() {
         );
       })}
 
-      {interno && moto.estado === 'VALIDADAS' && (
+      {interno && (
         <div className="acciones">
-          <button className="boton" onClick={expediente}>Descargar expediente PDF</button>
+          <button className="boton" onClick={() => setEditando((v) => !v)}>{editando ? 'Cancelar edición' : 'Editar datos'}</button>
+          {moto.estado === 'VALIDADAS' && <button className="boton" onClick={expediente}>Descargar expediente PDF</button>}
         </div>
+      )}
+
+      {interno && editando && (
+        <form className="formulario" onSubmit={guardarDatos}>
+          <fieldset><legend>Editar datos del registro</legend>
+            <p className="nota">El chasis y el motor no se corrigen aquí: se repite la captura con una foto nueva.</p>
+            <label>VIN<input name="vin" defaultValue={moto.vin ?? ''} /></label>
+            {usuario.rol === 'operario' && usuario.marcas?.length ? (
+              <label>Marca<select name="marca" defaultValue={moto.marca ?? ''}>
+                <option value="">Sin marca</option>
+                {usuario.marcas.map((x) => <option key={x} value={x}>{x}</option>)}
+              </select></label>
+            ) : (
+              <label>Marca<input name="marca" list="catalogo-marcas" defaultValue={moto.marca ?? ''} /></label>
+            )}
+            <datalist id="catalogo-marcas">{CATALOGO.map((x) => <option key={x} value={x} />)}</datalist>
+            <label>Modelo<input name="modelo" defaultValue={moto.modelo ?? ''} /></label>
+            <label>Color<input name="color" defaultValue={moto.color ?? ''} /></label>
+            <label>Placa<input name="placa" defaultValue={moto.placa ?? ''} maxLength={8} /></label>
+            <label>Factura de venta<input name="factura_numero" defaultValue={moto.factura_numero ?? ''} /></label>
+            <label>Manifiesto<input name="manifiesto_numero" defaultValue={moto.manifiesto_numero ?? ''} /></label>
+            <label>Cliente<select name="cliente_id" defaultValue={moto.cliente_id ?? ''}>
+              <option value="">Sin asignar</option>
+              {clientes.map((x) => <option key={x.id} value={x.id}>{x.nombre} ({x.email})</option>)}
+            </select></label>
+          </fieldset>
+          <button className="boton principal">Guardar cambios</button>
+        </form>
       )}
 
       {interno && moto.historial.length > 0 && (

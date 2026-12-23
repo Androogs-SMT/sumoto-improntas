@@ -24,6 +24,11 @@ function alcance(u: Usuario, desde = 1) {
   if (u.rol !== 'admin') {
     p.push(u.id);
     sql += ` AND m.${u.rol === 'operario' ? 'operario_id' : 'cliente_id'}=$${desde + 1}`;
+  } else if (u.marcas?.length) {
+    // Jefe comercial: ve y exporta todo lo que registraron los asesores de sus marcas.
+    // El administrador sin marcas asignadas es el maestro: lo ve todo.
+    p.push(u.marcas);
+    sql += ` AND EXISTS (SELECT 1 FROM usuarios op WHERE op.id=m.operario_id AND op.marcas && $${desde + 1}::text[])`;
   }
   return { sql, p };
 }
@@ -257,6 +262,54 @@ motos.post('/', permitir('admin', 'operario'), subir.fields([{ name: 'foto_chasi
     throw e;
   }
   res.status(201).json({ id });
+});
+
+/** Edición de los datos del registro. El asesor solo las motos que creó; el jefe, las de sus marcas.
+ *  El chasis y el motor no se editan a mano: se corrigen con una retoma (la foto manda). */
+motos.patch('/:id', permitir('admin', 'operario'), async (req, res) => {
+  const m = await motoVisible(req.usuario, req.params.id as string);
+  const d = z.object({
+    vin: z.string().optional(), marca: z.string().optional(), modelo: z.string().optional(), color: z.string().optional(),
+    placa: z.string().optional(), factura_numero: z.string().optional(), manifiesto_numero: z.string().optional(),
+    cliente_id: z.preprocess((v) => (v === '' ? null : v), z.string().uuid().nullable().optional()),
+  }).parse(req.body);
+  // Texto vacío significa borrar el dato; la ausencia de la clave significa no tocarlo.
+  const limpio: Record<string, string | null> = {};
+  const texto = (v?: string) => (v === undefined ? undefined : v.trim() || null);
+  for (const k of ['marca', 'modelo', 'color', 'factura_numero', 'manifiesto_numero'] as const) {
+    const v = texto(d[k]); if (v !== undefined) limpio[k] = v;
+  }
+  if (d.placa !== undefined) limpio.placa = d.placa.trim().toUpperCase().slice(0, 8) || null;
+  if (d.vin !== undefined) {
+    // El VIN es obligatorio en la base: no se puede vaciar, solo corregir por otro.
+    const v = normalizar(d.vin);
+    if (v.length < 5 || v.length > 25) throw new ErrorHttp(400, 'El VIN debe tener entre 5 y 25 caracteres.');
+    limpio.vin = v;
+  }
+  if (limpio.marca && req.usuario.rol === 'operario' && req.usuario.marcas.length) {
+    const permitida = req.usuario.marcas.some((x) => x.toLowerCase() === limpio.marca!.toLowerCase());
+    if (!permitida) throw new ErrorHttp(400, `La marca ${limpio.marca} no está entre sus marcas asignadas (${req.usuario.marcas.join(', ')}).`);
+  }
+  if (d.cliente_id !== undefined) {
+    if (d.cliente_id) await validarCliente(req.usuario, d.cliente_id);
+    limpio.cliente_id = d.cliente_id || null;
+  }
+  const claves = Object.keys(limpio);
+  if (!claves.length) throw new ErrorHttp(400, 'No llegó ningún cambio.');
+  const asignaciones = claves.map((k, i) => `${k}=$${i + 2}`).join(',');
+  const valores = claves.map((k) => limpio[k]);
+  try {
+    await tx(async (c) => {
+      const r = await c.query(`UPDATE motocicletas SET ${asignaciones} WHERE id=$1`, [m.id, ...valores]);
+      if (!r.rowCount) throw new ErrorHttp(404, 'Motocicleta no encontrada.');
+      const cambios = claves.map((k) => `${k}: ${m[k] ?? '—'} → ${limpio[k] ?? '—'}`).join('; ');
+      await historial(c, m.id, req.usuario.id, 'DATOS_EDITADOS', cambios);
+    });
+  } catch (e) {
+    if ((e as pg.DatabaseError).code === '23505') throw new ErrorHttp(409, 'Ya existe una moto registrada con ese VIN.');
+    throw e;
+  }
+  res.status(204).end();
 });
 
 motos.get('/:id', async (req, res) => {
