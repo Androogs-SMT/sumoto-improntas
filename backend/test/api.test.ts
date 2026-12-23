@@ -254,6 +254,18 @@ test('jefe comercial: ve lo de los asesores de sus marcas, no lo demás; no gest
   const delAdmin = await registrar('admin', { extra: { vin: 'HEROADMIN12345678', numero_chasis: 'CHHEROADM01', marca: 'Hero' } });
   assert.equal(delAdmin.status, 201, delAdmin.text);
   assert.equal((await api('jefehero').get(`/api/motos/${delAdmin.body.id}`)).status, 200, 'el jefe Hero ve cualquier Hero, la haya radicado quien sea');
+  // El listado de usuarios del jefe solo incluye la gente de sus marcas: ni administradores ni asesores ajenos.
+  const listaUsuarios = await api('jefehero').get('/api/usuarios');
+  assert.equal(listaUsuarios.status, 200);
+  const correosJefe = listaUsuarios.body.map((x: { email: string; rol: string }) => `${x.email}:${x.rol}`);
+  assert.ok(listaUsuarios.body.some((x: { email: string }) => x.email === 'ophero@t.co'), 'el jefe ve a su asesor Hero');
+  assert.ok(!correosJefe.some((x: string) => x.startsWith('op1@')), 'el jefe NO ve asesores sin relacion con sus marcas');
+  assert.ok(!listaUsuarios.body.some((x: { rol: string }) => x.rol === 'admin' && x.email !== 'jefehero@t.co'), 'el jefe NO ve otros administradores');
+  // El maestro si los ve a todos, y el asesor solo ve clientes.
+  const listaMaestro = await api('admin').get('/api/usuarios');
+  assert.ok(listaMaestro.body.some((x: { email: string }) => x.email === 'op1@t.co'), 'el maestro ve a todos');
+  const listaAsesor = await api('op1').get('/api/usuarios');
+  assert.ok(listaAsesor.body.every((x: { rol: string }) => x.rol === 'cliente'), 'el asesor solo recibe clientes');
   // El asesor restringido no registra fuera de sus marcas ni edita hacia otra.
   assert.equal((await registrar('ophero', { extra: { vin: 'HEROVIN1234567891', numero_chasis: 'CHHERO002AA', marca: 'Suzuki' } })).status, 400);
   assert.equal((await api('ophero').patch(`/api/motos/${r.body.id}`).send({ marca: 'Suzuki' })).status, 400);

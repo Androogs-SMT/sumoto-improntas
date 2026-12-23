@@ -23,9 +23,22 @@ export const usuarios = Router();
 usuarios.use(autenticar);
 
 usuarios.get('/', permitir('admin', 'operario'), async (req, res) => {
-  const soloClientes = req.usuario.rol !== 'admin';
-  res.json(await q(`SELECT id,nombre,email,rol,activo,marcas FROM usuarios WHERE concesionario_id=$1
-    ${soloClientes ? "AND rol='cliente' AND activo" : ''} ORDER BY nombre`, [req.usuario.concesionario_id]));
+  const u = req.usuario;
+  const campos = 'id,nombre,email,rol,activo,marcas';
+  if (u.rol !== 'admin') {
+    // El asesor solo ve los clientes activos: los necesita para asociarlos a las ventas que registra.
+    res.json(await q(`SELECT ${campos} FROM usuarios WHERE concesionario_id=$1 AND rol='cliente' AND activo ORDER BY nombre`, [u.concesionario_id]));
+    return;
+  }
+  if (u.marcas?.length) {
+    // El jefe comercial solo ve la gente de sus marcas: ni administradores ni asesores ajenos.
+    // Los clientes activos viajan también porque los necesita al editar las motos de su territorio.
+    res.json(await q(`SELECT ${campos} FROM usuarios WHERE concesionario_id=$1
+      AND (marcas && $2::text[] OR (rol='cliente' AND activo)) ORDER BY nombre`, [u.concesionario_id, u.marcas]));
+    return;
+  }
+  // El administrador maestro (sin marcas) es el único que ve a todo el mundo.
+  res.json(await q(`SELECT ${campos} FROM usuarios WHERE concesionario_id=$1 ORDER BY nombre`, [u.concesionario_id]));
 });
 
 // Solo el administrador maestro (sin marcas asignadas) crea y edita administradores y operarios.

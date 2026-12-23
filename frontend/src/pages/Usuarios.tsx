@@ -57,7 +57,8 @@ export function Usuarios() {
 
   return (
     <>
-      <h1>{maestro ? 'Usuarios' : 'Clientes'}</h1>
+      <h1>{usuario.rol === 'admin' ? 'Usuarios' : 'Clientes'}</h1>
+      {(maestro || usuario.rol === 'operario') && (
       <form className="formulario" onSubmit={crear}>
         <fieldset><legend>Crear cuenta</legend>
           <label>Nombre completo<input name="nombre" required minLength={3} /></label>
@@ -74,8 +75,9 @@ export function Usuarios() {
         {msg && <p className={msg.ok ? 'aviso' : 'error'} role="status">{msg.texto}</p>}
         <button className="boton principal">Crear usuario</button>
       </form>
+      )}
       <ul className="lista usuarios">
-        {filas.map((f) => (
+        {filas.filter((f) => maestro || usuario.rol !== 'admin' || f.rol !== 'cliente').map((f) => (
           <li key={f.id}><div><strong>{f.nombre}</strong><span>{f.email}, {f.rol}{f.activo ? '' : ', inactivo'}{f.rol === 'operario' ? ` — marcas: ${f.marcas?.length ? f.marcas.join(', ') : 'todas'}` : ''}</span></div>
             {maestro && (
               <div className="acciones-fila">
