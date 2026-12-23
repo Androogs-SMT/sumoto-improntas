@@ -20,7 +20,7 @@ export function Ingreso() {
       </section>
       <form onSubmit={entrar}>
         <h2>Ingresar</h2>
-        <label>Correo o usuario<input name="email" type="text" required autoComplete="username" placeholder="usuario.suzuki o su correo" /></label>
+        <label>Correo o usuario<input name="email" type="text" required autoComplete="username" placeholder="usuario.ejemplo o su correo" /></label>
         <label>Contraseña<input name="password" type="password" required autoComplete="current-password" /></label>
         {error && <p className="error" role="alert">{error}</p>}
         <button className="boton principal" disabled={enviando}>{enviando ? 'Ingresando…' : 'Ingresar'}</button>
