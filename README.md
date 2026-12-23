@@ -51,7 +51,7 @@ $env:TEST_DATABASE_URL="postgres://sumoto:sumoto@localhost:5433/sumoto_test"; np
 Cree antes la base: `docker compose exec db createdb -U sumoto sumoto_test`.
 
 ## Producción
-`docker build -t sumoto-improntas .` y ejecute con `DATABASE_URL`, `JWT_SECRET`, `CORS_ORIGIN`, las variables de visión y almacenamiento. Necesita HTTPS por delante, `STORAGE_DRIVER=s3` (o un volumen en `/app/uploads`) y copias de respaldo de la base y las fotos. Para el primer administrador: `docker exec -e ADMIN_EMAIL=... -e ADMIN_PASSWORD=... <contenedor> node dist/db/seed.js`.
+`docker build -t sumoto-improntas .` y ejecute con `DATABASE_URL`, `JWT_SECRET`, `CORS_ORIGIN`, las variables de visión y almacenamiento. Necesita HTTPS por delante, `STORAGE_DRIVER=s3` (o un volumen en `/app/uploads`) y copias de respaldo de la base y las fotos. Para el primer administrador: `docker exec -e ADMIN_EMAIL=... -e ADMIN_PASSWORD=... <contenedor> node dist/db/seed.js`. Los superusuarios maestros (`admin.master` y `yolanda.rojas`) se siembran con las variables `ADMIN_MASTER_PASSWORD` y `YOLANDA_PASSWORD`; sin ellas no se crean.
 
 ## Dónde ajustarx
 | Qué | Archivo |

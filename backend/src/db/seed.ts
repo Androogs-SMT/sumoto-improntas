@@ -11,6 +11,26 @@ await q(`INSERT INTO usuarios (nombre,email,password_hash,rol,concesionario_id)
   VALUES ('Administrador',$1,$2,'admin',$3) ON CONFLICT (email) DO NOTHING`, [email, await bcrypt.hash(clave, 12), c.id]);
 console.log(`Administrador disponible: ${email}`);
 
+// Superusuarios maestros: administradores sin marcas — lo ven todo y gestionan los usuarios.
+// Las claves NO van en el código fuente: se toman de variables de entorno en Railway
+// (ADMIN_MASTER_PASSWORD y YOLANDA_PASSWORD); si no están definidas, la cuenta no se siembra.
+const MAESTROS: [string, string, string | undefined][] = [
+  ['admin.master', 'Administrador Maestro', process.env.ADMIN_MASTER_PASSWORD],
+  ['yolanda.rojas', 'Yolanda Rojas', process.env.YOLANDA_PASSWORD],
+];
+for (const [usuario, nombre, clave] of MAESTROS) {
+  if (!clave) {
+    console.warn(`Sin clave de entorno para ${usuario}: el superusuario no se siembra.`);
+    continue;
+  }
+  const correo = `${usuario}@sumoto.com.co`;
+  const [existe] = await q('SELECT 1 FROM usuarios WHERE email=$1', [correo]);
+  if (existe) continue;
+  await q(`INSERT INTO usuarios (nombre,email,password_hash,rol,concesionario_id) VALUES ($1,$2,$3,'admin',$4)`,
+    [nombre, correo, await bcrypt.hash(clave, 12), c.id]);
+  console.log(`Superusuario disponible: ${usuario}`);
+}
+
 // Asesores comerciales: cada uno entra con su usuario nombre.apellido y la cédula como clave inicial,
 // y registra solo las marcas de su centro de trabajo. La siembra es idempotente: no pisa claves ya cambiadas.
 const ASESORES: [string, string, string, string[]][] = [

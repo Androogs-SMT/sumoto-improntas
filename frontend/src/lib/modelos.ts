@@ -39,10 +39,10 @@ export const MODELOS: Record<string, string[]> = {
     'Apache 160 Carburada ABS', 'Apache 200 Carburada ABS', 'Apache RTR 160 4V XC FI',
     'Apache 160 FI ABS NG', 'Apache RTR 200 4V XC FI ABS', 'Apache 200 FI ABS NG',
     'Sport 100 ELS', 'Sport 100 KLS Spoke', 'Sport 110 FI', 'Neo NX 110', 'Neo NX 125 FI',
-    'Ntorq 125 XConnect', 'Dazz 110',
+    'Ntorq 125 XConnect', 'Dazz 110', 'King Deluxe',
   ],
   Victory: [
-    'King Deluxe', 'MRX 125', 'MRX 125 S', 'MRX 150', 'MRX 200', 'MRX Arizona',
+    'MRX 125', 'MRX 125 S', 'MRX 150', 'MRX 200', 'MRX Arizona',
     'Bet ABS', 'Bet ADV', 'New Life 125', 'Advance R 125', 'X1 FI', 'One MP', 'Nitro 125 Facelift',
   ],
   Kymco: ['Agility Fusion'],
