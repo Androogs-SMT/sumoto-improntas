@@ -72,11 +72,6 @@ motos.get('/indicadores', permitir('admin'), async (req, res) => {
   res.json(r);
 });
 
-const ESTADO_EXCEL: Record<string, string> = {
-  RECIBIDA: 'Recibida', IMPRONTAS_TOMADAS: 'Improntas tomadas', VALIDADAS: 'Validadas',
-  ENVIADAS_TRANSITO: 'Enviada a tránsito', MATRICULADA: 'Matriculada',
-};
-
 // Fecha ordenable como texto (yyyy-mm-dd hh:mm) en hora de Colombia.
 function fechaExcel(d: Date | string | null) {
   if (!d) return '';
@@ -98,30 +93,58 @@ motos.post('/exportar.xlsx', permitir('admin', 'operario'), async (req, res) => 
   const params: unknown[] = [...a.p];
   if (ids?.length) { params.push(ids); sql += ` AND m.id = ANY($${params.length}::uuid[])`; }
   const filas = await q(`${sql} ORDER BY m.creado_en DESC`, params);
+  // El formato del libro físico de control: mismas columnas y orden para el cotejo del patio.
+  // Las columnas de verificación y la lista de chequeo salen en blanco: se marcan a mano al imprimir.
   const libro = new ExcelJS.Workbook();
   const hoja = libro.addWorksheet('Inventario');
   hoja.columns = [
-    { header: 'Fecha de registro', key: 'fecha', width: 18 },
-    { header: 'VIN', key: 'vin', width: 24 },
-    { header: 'Número de chasis', key: 'chasis', width: 24 },
-    { header: 'Número de motor', key: 'motor', width: 20 },
-    { header: 'Marca', key: 'marca', width: 14 },
-    { header: 'Modelo', key: 'modelo', width: 18 },
-    { header: 'Color', key: 'color', width: 12 },
-    { header: 'Placa', key: 'placa', width: 10 },
-    { header: 'Factura', key: 'factura', width: 14 },
-    { header: 'Manifiesto', key: 'manifiesto', width: 14 },
-    { header: 'Cliente', key: 'cliente', width: 22 },
-    { header: 'Registrada por', key: 'operario', width: 22 },
-    { header: 'Estado', key: 'estado', width: 18 },
+    { key: 'chasis', width: 22 },      // NO. CHASIS
+    { key: 'modelo', width: 14 },      // TIPO DE MOTO
+    { key: 'impronta', width: 34 },    // IMPRONTA CHASIS: espacio para pegar la cinta
+    { key: 'vfisica', width: 9 },      // VERIFICACIÓN MOTO FÍSICA
+    { key: 'factura', width: 13 },     // NO. FACTURA DE VTA
+    { key: 'ffactura', width: 12 },    // FECHA DE FACTURA
+    { key: 'vimpronta', width: 10 },   // VERIFICACIÓN IMPRONTAS
+    { key: 'espejos', width: 7 },
+    { key: 'llaves', width: 7 },
+    { key: 'bateria', width: 8 },
+    { key: 'mgarantia', width: 9 },
+    { key: 'mpropietario', width: 9 },
+    { key: 'manifiesto', width: 10 },
   ];
-  hoja.getRow(1).font = { bold: true };
+  // Encabezado del documento, como en el libro: título y fecha de elaboración.
+  hoja.mergeCells('A1:M1');
+  hoja.getCell('A1').value = 'REGISTRO DE MOTOCICLETAS — SUMOTO S.A.';
+  hoja.getCell('A1').font = { bold: true, size: 13 };
+  hoja.mergeCells('A2:M2');
+  hoja.getCell('A2').value = `FECHA DE ELABORACIÓN: ${fechaExcel(new Date())}`;
+  hoja.getCell('A2').font = { size: 10 };
+  const cabeceras = ['NO. CHASIS', 'TIPO DE MOTO', 'IMPRONTA CHASIS', 'VERIFICACIÓN MOTO FÍSICA', 'NO. FACTURA DE VTA', 'FECHA DE FACTURA', 'VERIFICACIÓN IMPRONTAS', 'ESPEJOS', 'LLAVES', 'BATERÍA', 'MANUAL GARANTÍA', 'MANUAL PROPIETARIO', 'MANIFIESTO'];
+  const filaCab = hoja.getRow(3);
+  cabeceras.forEach((c, i) => { filaCab.getCell(i + 1).value = c; });
+  filaCab.height = 78;
+  const borde = { top: { style: 'thin' as const }, left: { style: 'thin' as const }, bottom: { style: 'thin' as const }, right: { style: 'thin' as const } };
+  filaCab.eachCell((celda, n) => {
+    celda.font = { bold: true, size: 8 };
+    celda.border = borde;
+    celda.alignment = n <= 3
+      ? { horizontal: 'center', vertical: 'middle', wrapText: true }
+      : { horizontal: 'center', vertical: 'bottom', textRotation: 90, wrapText: true };
+  });
+  // La verificación de la moto física lleva el fondo amarillo del libro.
+  filaCab.getCell(4).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFF00' } };
   for (const m of filas) {
-    hoja.addRow({
-      fecha: fechaExcel(m.creado_en), vin: m.vin, chasis: m.numero_chasis ?? '', motor: m.numero_motor ?? '',
-      marca: m.marca ?? '', modelo: m.modelo ?? '', color: m.color ?? '', placa: m.placa ?? '',
-      factura: m.factura_numero ?? '', manifiesto: m.manifiesto_numero ?? '',
-      cliente: m.cliente_nombre ?? '', operario: m.operario_nombre ?? '', estado: ESTADO_EXCEL[m.estado] ?? m.estado,
+    const fila = hoja.addRow({
+      chasis: m.numero_chasis ?? '', modelo: m.modelo ?? '', impronta: '',
+      vfisica: '', factura: m.factura_numero ?? '', ffactura: '', vimpronta: '',
+      espejos: '', llaves: '', bateria: '', mgarantia: '', mpropietario: '',
+      manifiesto: m.manifiesto_numero ?? '',
+    });
+    fila.height = 30; // alto suficiente para pegar la cinta de la impronta al imprimir
+    fila.eachCell((celda) => {
+      celda.border = borde;
+      celda.alignment = { horizontal: 'center', vertical: 'middle' };
+      celda.font = { size: 9 };
     });
   }
   const buf = Buffer.from(await libro.xlsx.writeBuffer());

@@ -256,23 +256,27 @@ test('exportar inventario a Excel: contenido, selección de motos y permisos', a
   assert.match(r.headers['content-type'], /spreadsheetml/);
   assert.match(r.headers['content-disposition'], /inventario-motos-.*\.xlsx/);
   const hoja = await leer(r);
-  assert.equal(hoja.getRow(1).getCell(2).value, 'VIN'); // encabezados en español
-  const filas = hoja.rowCount - 1;
+  // el formato del libro físico: título, fecha de elaboración y encabezados en la fila 3
+  assert.match(String(hoja.getCell('A1').value), /SUMOTO/);
+  assert.equal(hoja.getRow(3).getCell(1).value, 'NO. CHASIS');
+  assert.equal(hoja.getRow(3).getCell(2).value, 'TIPO DE MOTO');
+  assert.equal(hoja.getRow(3).getCell(3).value, 'IMPRONTA CHASIS');
+  assert.equal(hoja.getRow(3).getCell(13).value, 'MANIFIESTO');
+  const filas = hoja.rowCount - 3; // fila 1-2 encabezado del documento, fila 3 cabeceras
   assert.ok(filas >= 4, `op1 debía ver sus motos, hay ${filas}`); // las registradas en las pruebas anteriores
-  // los VIN registrados en las pruebas aparecen en la columna VIN y el estado va traducido
-  const vins = hoja.getColumn(2).values?.slice(1) as unknown[];
-  assert.ok(vins.includes('TESTVN12345678901') && vins.includes('CHMIN001XYZ'), `faltan VIN: ${vins}`);
-  assert.equal(hoja.getRow(2).getCell(13).value, 'Validadas');
+  // los chasis registrados aparecen en la primera columna y la factura en la quinta
+  const chasis = hoja.getColumn(1).values?.slice(3) as unknown[];
+  assert.ok(chasis.includes('CH123456') && chasis.includes('CHMIN001XYZ'), `faltan chasis: ${chasis}`);
 
   // Exportación de las elegidas: solo sale la moto pedida
   const una = await leer(await excel('op1', [moto]));
-  assert.equal(una.rowCount, 2, 'con una moto elegida debe salir una sola fila de datos');
-  assert.equal(una.getRow(2).getCell(2).value, 'TESTVN12345678901');
+  assert.equal(una.rowCount, 4, 'con una moto elegida debe salir una sola fila de datos');
+  assert.equal(una.getRow(4).getCell(1).value, 'CH123456');
   // Ids inexistentes o ajenos no cuelan información: op2 no ve la moto de op1 aunque pida su id
-  assert.equal((await leer(await excel('op1', [randomUUID()]))).rowCount, 1);
-  assert.equal((await leer(await excel('op2', [moto]))).rowCount, 1);
+  assert.equal((await leer(await excel('op1', [randomUUID()]))).rowCount, 3);
+  assert.equal((await leer(await excel('op2', [moto]))).rowCount, 3);
   // op2 sin motos propias exporta solo el encabezado; el cliente no exporta
-  assert.equal((await leer(await excel('op2'))).rowCount, 1);
+  assert.equal((await leer(await excel('op2'))).rowCount, 3);
   assert.equal((await api('cli1').post('/api/motos/exportar.xlsx').send({})).status, 403);
 });
 
