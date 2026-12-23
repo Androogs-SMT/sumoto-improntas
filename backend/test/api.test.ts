@@ -245,6 +245,15 @@ test('jefe comercial: ve lo de los asesores de sus marcas, no lo demás; no gest
   // El jefe exporta: el alcance de la exportación es el mismo de la lista.
   const excelJefe = await api('jefehero').post('/api/motos/exportar.xlsx').send({});
   assert.equal(excelJefe.status, 200);
+  // La regla es por marca de la moto, no por asesor: una Fratelli radicada por SU asesor
+  // no se le muestra al jefe Hero, aunque Hero y Fratelli las venda el mismo equipo.
+  const frat = await registrar('ophero', { extra: { vin: 'FRAVIN12345678901', numero_chasis: 'CHFRA001AAA', marca: 'Fratelli' } });
+  assert.equal(frat.status, 201, frat.text);
+  assert.equal((await api('jefehero').get(`/api/motos/${frat.body.id}`)).status, 404, 'el jefe Hero no debe alcanzar una Fratelli');
+  // Y una Hero radicada por el administrador maestro sí aparece en su territorio.
+  const delAdmin = await registrar('admin', { extra: { vin: 'HEROADMIN12345678', numero_chasis: 'CHHEROADM01', marca: 'Hero' } });
+  assert.equal(delAdmin.status, 201, delAdmin.text);
+  assert.equal((await api('jefehero').get(`/api/motos/${delAdmin.body.id}`)).status, 200, 'el jefe Hero ve cualquier Hero, la haya radicado quien sea');
   // El asesor restringido no registra fuera de sus marcas ni edita hacia otra.
   assert.equal((await registrar('ophero', { extra: { vin: 'HEROVIN1234567891', numero_chasis: 'CHHERO002AA', marca: 'Suzuki' } })).status, 400);
   assert.equal((await api('ophero').patch(`/api/motos/${r.body.id}`).send({ marca: 'Suzuki' })).status, 400);

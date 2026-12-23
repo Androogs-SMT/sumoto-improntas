@@ -25,10 +25,11 @@ function alcance(u: Usuario, desde = 1) {
     p.push(u.id);
     sql += ` AND m.${u.rol === 'operario' ? 'operario_id' : 'cliente_id'}=$${desde + 1}`;
   } else if (u.marcas?.length) {
-    // Jefe comercial: ve y exporta todo lo que registraron los asesores de sus marcas.
+    // Jefe comercial: ve y exporta únicamente las motos de sus marcas, las haya registrado quien sea.
+    // Una moto de marca ajena nunca se le muestra, aunque la haya radicado un asesor de su equipo.
     // El administrador sin marcas asignadas es el maestro: lo ve todo.
-    p.push(u.marcas);
-    sql += ` AND EXISTS (SELECT 1 FROM usuarios op WHERE op.id=m.operario_id AND op.marcas && $${desde + 1}::text[])`;
+    p.push(u.marcas.map((x) => x.toLowerCase()));
+    sql += ` AND lower(trim(m.marca)) = ANY($${desde + 1}::text[])`;
   }
   return { sql, p };
 }
