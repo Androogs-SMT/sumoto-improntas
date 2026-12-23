@@ -158,3 +158,16 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .acciones-fila { display: flex; gap: .5rem; flex-wrap: wrap; }
 .editor-marcas { flex-basis: 100%; display: grid; gap: .6rem; padding: .6rem 0 .2rem; }
 .usuarios li { flex-wrap: wrap; }
+
+/* Espera del OCR: la foto recién tomada con barrido de escaneo */
+.leyendo { position: fixed; inset: 0; z-index: 10; display: grid; place-content: center; justify-items: center; gap: 1.3rem; padding: 1.2rem; background: linear-gradient(160deg, var(--navy) 0%, #0d1430 55%, #05070f 100%); color: var(--blanco); overflow: auto; }
+.leyendo-foto { position: relative; width: min(92vw, 620px); border-radius: 6px; overflow: hidden; border: 1px solid rgb(255 255 255 / .2); box-shadow: 0 14px 44px rgb(0 0 0 / .55); }
+.leyendo-foto img { display: block; width: 100%; max-height: 50vh; object-fit: contain; background: #000; filter: brightness(.78) saturate(.92); }
+.leyendo-banda { position: absolute; left: 0; right: 0; top: -25%; height: 24%; background: linear-gradient(to bottom, transparent, rgb(96 165 250 / .3) 42%, rgb(147 210 255 / .8) 50%, rgb(96 165 250 / .3) 58%, transparent); mix-blend-mode: screen; animation: barrido 1.7s ease-in-out infinite alternate; }
+@keyframes barrido { from { top: -25%; } to { top: 100%; } }
+.leyendo-caja { display: grid; justify-items: center; gap: .55rem; max-width: 430px; text-align: center; }
+.leyendo-caja strong { font: 600 1.2rem 'Roboto Condensed', sans-serif; letter-spacing: .02em; }
+.leyendo-caja p { margin: 0; color: rgb(255 255 255 / .78); font-size: .92rem; }
+.leyendo-spinner { width: 42px; height: 42px; border-radius: 50%; border: 4px solid rgb(255 255 255 / .22); border-top-color: #60a5fa; animation: giro .9s linear infinite; }
+@keyframes giro { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .leyendo-banda, .leyendo-spinner { animation: none; } }

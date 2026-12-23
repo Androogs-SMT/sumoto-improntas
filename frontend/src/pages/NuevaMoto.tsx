@@ -36,10 +36,12 @@ export function NuevaMoto() {
 
   const pasoActual = PASOS[actual];
   const tomada = tomadas[pasoActual.tipo];
-  const urlFoto = useMemo(() => (paso === 'confirmar' && tomada) ? URL.createObjectURL(tomada.blob) : undefined, [paso, tomada]);
+  const urlFoto = useMemo(() => ((paso === 'confirmar' || paso === 'leyendo') && tomada) ? URL.createObjectURL(tomada.blob) : undefined, [paso, tomada]);
   useEffect(() => () => { if (urlFoto) URL.revokeObjectURL(urlFoto); }, [urlFoto]);
 
   async function alTomar(blob: Blob) {
+    // La foto queda guardada de una vez: se muestra de fondo mientras el OCR la lee.
+    setTomadas((t) => ({ ...t, [pasoActual.tipo]: { blob, lectura: null } }));
     setPaso('leyendo'); setError('');
     const f = new FormData();
     f.set('tipo', pasoActual.tipo); f.set('foto', blob, 'numero.jpg');
@@ -81,7 +83,17 @@ export function NuevaMoto() {
     <>
       <h1>Registrar moto recibida</h1>
       {paso === 'leyendo' ? (
-        <div className="camara" role="dialog"><header><p>Leyendo el número en la foto…</p></header><p className="nota" style={{ padding: '2rem', textAlign: 'center' }}>El OCR está procesando; puede tardar unos segundos.</p></div>
+        <div className="leyendo" role="dialog" aria-label={`Leyendo el número de ${pasoActual.nombre}`}>
+          <div className="leyendo-foto">
+            {urlFoto && <img src={urlFoto} alt={`Foto del número de ${pasoActual.nombre} en proceso`} />}
+            <div className="leyendo-banda" aria-hidden="true" />
+          </div>
+          <div className="leyendo-caja">
+            <span className="leyendo-spinner" aria-hidden="true" />
+            <strong>Leyendo el número de {pasoActual.nombre}…</strong>
+            <p>La inteligencia artificial está transcribiendo el estampado. Suele tardar unos segundos.</p>
+          </div>
+        </div>
       ) : (
         <Camara guia="numero" ayuda={pasoActual.ayuda} alCerrar={() => setPaso('inicio')} alTomar={alTomar} />
       )}
