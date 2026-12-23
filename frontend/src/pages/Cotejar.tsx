@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { api } from '../lib/api';
 
 interface Reporte {
@@ -9,12 +9,54 @@ interface Reporte {
   parecidos: { chasisArchivo: string; chasisSistema: string; archivo: string }[];
 }
 
+const MAX_ARCHIVOS = 5;
+
+function tamano(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function IconoExcel() {
+  return (
+    <svg className="icono-excel" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+      <path fill="#1d6f42" d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm0 2 4 4h-4V4z" />
+      <path fill="#ffffff" d="M8.6 13.4l1.7 2.4-1.8 2.6h1.4l1.1-1.7 1.1 1.7h1.4l-1.8-2.6 1.7-2.4h-1.4l-1 1.6-1-1.6H8.6z" />
+    </svg>
+  );
+}
+
 /** Cruce del inventario: los Excel del patio contra lo registrado en el sistema. */
 export function Cotejar() {
   const [archivos, setArchivos] = useState<File[]>([]);
+  const [arrastrando, setArrastrando] = useState(false);
   const [reporte, setReporte] = useState<Reporte>();
   const [error, setError] = useState('');
   const [cargando, setCargando] = useState(false);
+  const selector = useRef<HTMLInputElement>(null);
+
+  function agregar(nuevos: FileList | File[]) {
+    const entrantes = [...nuevos];
+    const rechazados = entrantes.filter((a) => !a.name.toLowerCase().endsWith('.xlsx'));
+    const validos = entrantes.filter((a) => a.name.toLowerCase().endsWith('.xlsx'));
+    if (rechazados.length) {
+      setError(`No se aceptan porque no son .xlsx: ${rechazados.map((a) => a.name).join(', ')}`);
+    } else setError('');
+    setArchivos((actuales) => {
+      const vistos = new Set(actuales.map((a) => `${a.name}:${a.size}`));
+      const suma = [...actuales, ...validos.filter((a) => !vistos.has(`${a.name}:${a.size}`))];
+      if (suma.length > MAX_ARCHIVOS) {
+        setError(`Máximo ${MAX_ARCHIVOS} archivos por cotejo. Quite alguno para agregar otro.`);
+        return suma.slice(0, MAX_ARCHIVOS);
+      }
+      return suma;
+    });
+  }
+
+  function quitar(indice: number) {
+    setArchivos((a) => a.filter((_, i) => i !== indice));
+    setError('');
+  }
 
   async function cotejar(e: React.FormEvent) {
     e.preventDefault();
@@ -29,17 +71,73 @@ export function Cotejar() {
 
   return (
     <>
-      <div className="titulo"><h1>Cotejar inventario</h1></div>
-      <form className="formulario" onSubmit={cotejar}>
-        <fieldset><legend>Archivos a cotejar</legend>
-          <p className="nota">Suba uno o más Excel (.xlsx) con los chasis del inventario físico o del proveedor — por ejemplo el mismo archivo que exporta este sistema ya diligenciado a mano. El sistema encuentra solo la columna de chasis; si el archivo tiene columna de modelo, también avisa cuando no coincida.</p>
-          <input type="file" accept=".xlsx" multiple required
-            onChange={(e) => setArchivos([...(e.target.files ?? [])].slice(0, 5))} />
-          {archivos.length > 0 && <p className="nota">{archivos.length} archivo(s): {archivos.map((a) => a.name).join(', ')}</p>}
-        </fieldset>
-        {error && <p className="error" role="alert">{error}</p>}
-        <button className="boton principal" disabled={cargando || !archivos.length}>{cargando ? 'Cotejando…' : 'Cotejar'}</button>
-      </form>
+      <header className="cotejo-encabezado">
+        <h1>Cotejar inventario</h1>
+        <span className="acento" aria-hidden="true" />
+        <p>Compare el inventario físico o del proveedor contra lo registrado en el sistema y encuentre las diferencias en segundos.</p>
+      </header>
+
+      <section className="tarjeta-cotejo">
+        <form onSubmit={cotejar}>
+          <div
+            className={`zona-carga${arrastrando ? ' activa' : ''}`}
+            role="button"
+            tabIndex={0}
+            aria-label="Zona de carga de archivos Excel"
+            onClick={() => selector.current?.click()}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selector.current?.click(); } }}
+            onDragOver={(e) => { e.preventDefault(); setArrastrando(true); }}
+            onDragLeave={() => setArrastrando(false)}
+            onDrop={(e) => { e.preventDefault(); setArrastrando(false); agregar(e.dataTransfer.files); }}
+          >
+            <input
+              ref={selector}
+              type="file"
+              accept=".xlsx"
+              multiple
+              hidden
+              onChange={(e) => { if (e.target.files?.length) agregar(e.target.files); e.target.value = ''; }}
+            />
+            <svg viewBox="0 0 24 24" width="42" height="42" aria-hidden="true" className="icono-subida">
+              <path fill="currentColor" d="M12 4l4.5 4.5h-2.7v5.7h-3.6V8.5H7.5L12 4zM5 18.5h14v2H5v-2z" />
+            </svg>
+            <p className="zona-texto">Arrastra tus archivos Excel aquí o <strong>haz clic para explorar</strong></p>
+            <span className="pildora">Solo .xlsx</span>
+          </div>
+
+          {archivos.length > 0 && (
+            <>
+              <p className="contador" role="status">{archivos.length} {archivos.length === 1 ? 'archivo listo' : 'archivos listos'} para cotejar</p>
+              <ul className="archivos">
+                {archivos.map((a, i) => (
+                  <li key={`${a.name}:${a.size}`}>
+                    <IconoExcel />
+                    <div className="archivo-datos">
+                      <strong title={a.name}>{a.name}</strong>
+                      <span>{tamano(a.size)}</span>
+                    </div>
+                    <button type="button" className="quitar" aria-label={`Quitar ${a.name}`} onClick={() => quitar(i)}>
+                      <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M19 6.4L17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z" /></svg>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+
+          <div className="tip" role="note">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z" /></svg>
+            <p>Puede cargar hasta {MAX_ARCHIVOS} archivos a la vez — por ejemplo el Excel que exporta este sistema ya diligenciado a mano. El sistema encuentra solo la columna de chasis; si el archivo tiene columna de modelo, también avisa cuando no coincida.</p>
+          </div>
+
+          {error && <p className="error" role="alert">{error}</p>}
+
+          <button className="boton-cotejar" disabled={cargando || !archivos.length}>
+            {cargando && <span className="spinner" aria-hidden="true" />}
+            {cargando ? 'Cotejando…' : 'Cotejar inventario'}
+          </button>
+        </form>
+      </section>
 
       {reporte && (
         <>
