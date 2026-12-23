@@ -74,7 +74,7 @@ console.log(`${ASESORES.length} asesores comerciales verificados (nombre.apellid
 const JEFES: [string, string, string, string[]][] = [
   ['diana.castillo', 'Castillo Londoño Diana Mercedes', '1116250963', ['Suzuki']],
   ['jefferson.diaz', 'Diaz Martinez Jefferson', '1144141364', ['Hero', 'Fratelli']],
-  ['katherine.cuevas', 'Cuevas Morales Katherine', '1113689454', ['Suzuki', 'AKT']],
+  ['katherine.cuevas', 'Cuevas Morales Katherine', '1113689454', ['Suzuki']],
   ['luis.benitez', 'Benitez Rondon Luis Felipe', '1116246691', ['Auteco', 'Zontes', 'Ceronte', 'Victory', 'Kymco']],
   ['miller.solarte', 'Solarte Ibarra Miller Orlando', '14696449', ['AKT']],
 ];
