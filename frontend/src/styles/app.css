@@ -138,3 +138,12 @@ legend { float: left; width: 100%; grid-column: 1 / -1; font-weight: 700; color:
 .chips { display: flex; gap: .5rem; overflow-x: auto; padding: .15rem .1rem .5rem; scrollbar-width: thin; }
 .chip { flex: 0 0 auto; min-height: 46px; padding: 0 1rem; border: 2px solid #9aa0ae; border-radius: 999px; background: var(--blanco); color: var(--texto); font: 600 .95rem Roboto; cursor: pointer; }
 .chip.activo { border-color: var(--azul); background: var(--azul); color: var(--blanco); }
+.acciones-titulo { display: flex; gap: .6rem; flex-wrap: wrap; }
+
+/* Selección de motos para exportar */
+.lista li { display: flex; align-items: stretch; }
+.lista li > a { flex: 1; min-width: 0; }
+.elegir-moto { flex: 0 0 auto; display: flex; align-items: center; padding: 0 .15rem 0 1rem; cursor: pointer; }
+.elegir-moto input, .todas input { width: 24px; height: 24px; accent-color: var(--azul); cursor: pointer; }
+.todas { display: flex; align-items: center; gap: .55rem; padding: .5rem .2rem; font-weight: 500; font-size: .92rem; cursor: pointer; }
+button:disabled { opacity: .45; cursor: not-allowed; }

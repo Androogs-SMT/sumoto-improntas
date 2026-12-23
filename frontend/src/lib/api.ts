@@ -59,4 +59,7 @@ export const api = {
     return (r.status === 204 ? undefined : await r.json()) as T;
   },
   blob: async (ruta: string) => (await pedir(ruta)).blob(),
+  /** POST que devuelve un archivo (p. ej. el Excel de las motos elegidas). */
+  blobPost: async (ruta: string, cuerpo: unknown) =>
+    (await pedir(ruta, { method: 'POST', body: JSON.stringify(cuerpo), headers: { 'Content-Type': 'application/json' } })).blob(),
 };

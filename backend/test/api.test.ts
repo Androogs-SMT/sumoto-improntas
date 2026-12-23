@@ -215,6 +215,40 @@ test('registro mínimo: solo foto y número de chasis; el VIN se copia del chasi
   assert.equal(repetido.status, 409);
 });
 
+test('exportar inventario a Excel: contenido, selección de motos y permisos', async () => {
+  // supertest no entrega binarios en body por defecto: se acumulan los trozos a mano
+  const excel = (quien: string, ids?: string[]) => api(quien).post('/api/motos/exportar.xlsx').send({ ids }).buffer(true)
+    .parse((res, cb) => { const c: Buffer[] = []; res.on('data', (x: Buffer) => c.push(x)); res.on('end', () => cb(null, Buffer.concat(c))); });
+  const leer = async (r: { body: Buffer }) => {
+    const libro = new ((await import('exceljs')).default.Workbook)();
+    await libro.xlsx.load(r.body);
+    return libro.getWorksheet('Inventario')!;
+  };
+  const r = await excel('op1');
+  assert.equal(r.status, 200);
+  assert.match(r.headers['content-type'], /spreadsheetml/);
+  assert.match(r.headers['content-disposition'], /inventario-motos-.*\.xlsx/);
+  const hoja = await leer(r);
+  assert.equal(hoja.getRow(1).getCell(2).value, 'VIN'); // encabezados en español
+  const filas = hoja.rowCount - 1;
+  assert.ok(filas >= 4, `op1 debía ver sus motos, hay ${filas}`); // las registradas en las pruebas anteriores
+  // los VIN registrados en las pruebas aparecen en la columna VIN y el estado va traducido
+  const vins = hoja.getColumn(2).values?.slice(1) as unknown[];
+  assert.ok(vins.includes('TESTVN12345678901') && vins.includes('CHMIN001XYZ'), `faltan VIN: ${vins}`);
+  assert.equal(hoja.getRow(2).getCell(13).value, 'Validadas');
+
+  // Exportación de las elegidas: solo sale la moto pedida
+  const una = await leer(await excel('op1', [moto]));
+  assert.equal(una.rowCount, 2, 'con una moto elegida debe salir una sola fila de datos');
+  assert.equal(una.getRow(2).getCell(2).value, 'TESTVN12345678901');
+  // Ids inexistentes o ajenos no cuelan información: op2 no ve la moto de op1 aunque pida su id
+  assert.equal((await leer(await excel('op1', [randomUUID()]))).rowCount, 1);
+  assert.equal((await leer(await excel('op2', [moto]))).rowCount, 1);
+  // op2 sin motos propias exporta solo el encabezado; el cliente no exporta
+  assert.equal((await leer(await excel('op2'))).rowCount, 1);
+  assert.equal((await api('cli1').post('/api/motos/exportar.xlsx').send({})).status, 403);
+});
+
 test('normalizarVin: solo el chasis de 17 caracteres cambia I/O/Q por 1/0', async () => {
   const { normalizarVin } = await import('../src/services/vision.js');
   // 17 caracteres (largo VIN): I->1, O/Q->0

@@ -13,6 +13,7 @@ import { leerImpronta, type Lectura } from '../services/vision.js';
 import { guardar, leer } from '../services/storage.js';
 import { expedientePdf } from '../services/pdf.js';
 import { formularioTraspaso } from '../services/traspaso.js';
+import ExcelJS from 'exceljs';
 
 export const motos = Router();
 motos.use(autenticar);
@@ -70,6 +71,64 @@ motos.get('/indicadores', permitir('admin'), async (req, res) => {
       (SELECT avg((calidad='APROBADA' AND NOT discrepancia)::int)::float FROM primeros) AS aprobacion_primer_intento,
       (SELECT avg(minutos)::float FROM tiempos) AS minutos_por_moto`, [req.usuario.concesionario_id]);
   res.json(r);
+});
+
+const ESTADO_EXCEL: Record<string, string> = {
+  RECIBIDA: 'Recibida', IMPRONTAS_TOMADAS: 'Improntas tomadas', VALIDADAS: 'Validadas',
+  ENVIADAS_TRANSITO: 'Enviada a tránsito', MATRICULADA: 'Matriculada',
+};
+
+// Fecha ordenable como texto (yyyy-mm-dd hh:mm) en hora de Colombia.
+function fechaExcel(d: Date | string | null) {
+  if (!d) return '';
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Bogota', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hour12: false,
+  }).formatToParts(new Date(d)).map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}-${p.day} ${p.hour === '24' ? '00' : p.hour}:${p.minute}`;
+}
+
+/** Inventario en Excel para cotejar con el físico: se eligen las motos en el listado y se exportan solo esas.
+ *  El alcance por rol se mantiene aunque lleguen ids ajenos: el operario nunca exporta lo que no ve. */
+motos.post('/exportar.xlsx', permitir('admin', 'operario'), async (req, res) => {
+  const a = alcance(req.usuario);
+  const { ids } = z.object({ ids: z.array(z.string().uuid()).max(500).optional() }).parse(req.body ?? {});
+  let sql = `SELECT m.*, c.nombre AS cliente_nombre, o.nombre AS operario_nombre
+    FROM motocicletas m LEFT JOIN usuarios c ON c.id=m.cliente_id JOIN usuarios o ON o.id=m.operario_id
+    WHERE ${a.sql}`;
+  const params: unknown[] = [...a.p];
+  if (ids?.length) { params.push(ids); sql += ` AND m.id = ANY($${params.length}::uuid[])`; }
+  const filas = await q(`${sql} ORDER BY m.creado_en DESC`, params);
+  const libro = new ExcelJS.Workbook();
+  const hoja = libro.addWorksheet('Inventario');
+  hoja.columns = [
+    { header: 'Fecha de registro', key: 'fecha', width: 18 },
+    { header: 'VIN', key: 'vin', width: 24 },
+    { header: 'Número de chasis', key: 'chasis', width: 24 },
+    { header: 'Número de motor', key: 'motor', width: 20 },
+    { header: 'Marca', key: 'marca', width: 14 },
+    { header: 'Modelo', key: 'modelo', width: 18 },
+    { header: 'Color', key: 'color', width: 12 },
+    { header: 'Placa', key: 'placa', width: 10 },
+    { header: 'Factura', key: 'factura', width: 14 },
+    { header: 'Manifiesto', key: 'manifiesto', width: 14 },
+    { header: 'Cliente', key: 'cliente', width: 22 },
+    { header: 'Registrada por', key: 'operario', width: 22 },
+    { header: 'Estado', key: 'estado', width: 18 },
+  ];
+  hoja.getRow(1).font = { bold: true };
+  for (const m of filas) {
+    hoja.addRow({
+      fecha: fechaExcel(m.creado_en), vin: m.vin, chasis: m.numero_chasis ?? '', motor: m.numero_motor ?? '',
+      marca: m.marca ?? '', modelo: m.modelo ?? '', color: m.color ?? '', placa: m.placa ?? '',
+      factura: m.factura_numero ?? '', manifiesto: m.manifiesto_numero ?? '',
+      cliente: m.cliente_nombre ?? '', operario: m.operario_nombre ?? '', estado: ESTADO_EXCEL[m.estado] ?? m.estado,
+    });
+  }
+  const buf = Buffer.from(await libro.xlsx.writeBuffer());
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="inventario-motos-${fechaExcel(new Date()).slice(0, 10)}.xlsx"`);
+  res.send(buf);
 });
 
 const numero = z.string().transform(normalizar).pipe(z.string().min(5).max(25));

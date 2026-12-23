@@ -12,11 +12,26 @@ export function Motos() {
   const [error, setError] = useState('');
   const [busca, setBusca] = useState('');
   const [estado, setEstado] = useState('');
+  const [elegidas, setElegidas] = useState<Set<string>>(new Set());
+  const alternar = (id: string) => setElegidas((e) => {
+    const n = new Set(e);
+    if (n.has(id)) n.delete(id); else n.add(id);
+    return n;
+  });
 
   useEffect(() => {
     api.getConCopia<MotoResumen[]>('/motos').then(setMotos).catch((e) => setError(e.message));
     if (rol === 'admin') api.get<Indicadores>('/motos/indicadores').then(setInd).catch(() => {});
   }, [rol]);
+
+  const exportar = async () => {
+    setError('');
+    try {
+      const url = URL.createObjectURL(await api.blobPost('/motos/exportar.xlsx', { ids: [...elegidas] }));
+      Object.assign(document.createElement('a'), { href: url, download: `inventario-motos-${new Date().toISOString().slice(0, 10)}.xlsx` }).click();
+      URL.revokeObjectURL(url);
+    } catch (e) { setError((e as Error).message); }
+  };
 
   const texto = busca.toLowerCase();
   const lista = motos?.filter((m) => (!estado || m.estado === estado) && `${m.vin} ${m.placa ?? ''} ${m.factura_numero ?? ''} ${m.modelo ?? ''}`.toLowerCase().includes(texto));
@@ -25,7 +40,14 @@ export function Motos() {
     <>
       <div className="titulo">
         <h1>{rol === 'cliente' ? 'Mis motos' : 'Motocicletas'}</h1>
-        {rol !== 'cliente' && <Link className="boton principal" to="/motos/nueva">Registrar moto</Link>}
+        {rol !== 'cliente' && (
+          <div className="acciones-titulo">
+            <button type="button" className="boton" onClick={exportar} disabled={elegidas.size === 0}>
+              Exportar a Excel{elegidas.size > 0 ? ` (${elegidas.size})` : ''}
+            </button>
+            <Link className="boton principal" to="/motos/nueva">Registrar moto</Link>
+          </div>
+        )}
       </div>
       {ind && ind.primeros_intentos > 0 && (
         <dl className="indicadores">
@@ -42,9 +64,25 @@ export function Motos() {
       {error && <p className="error" role="alert">{error}</p>}
       {!motos && !error && <p>Cargando…</p>}
       {lista?.length === 0 && <p className="vacio">{motos?.length ? 'Ninguna moto coincide con la búsqueda.' : rol === 'cliente' ? 'Todavía no hay motos a su nombre. Consulte con su asesor.' : 'No hay motos registradas. Registre la primera cuando llegue al patio.'}</p>}
+      {rol !== 'cliente' && !!lista?.length && (
+        <label className="todas"><input type="checkbox"
+          checked={lista.every((m) => elegidas.has(m.id))}
+          onChange={(e) => setElegidas((prev) => {
+            const n = new Set(prev);
+            for (const m of lista) { if (e.target.checked) n.add(m.id); else n.delete(m.id); }
+            return n;
+          })} />
+          Elegir todas las de la lista{elegidas.size > 0 ? ` (${elegidas.size} elegida${elegidas.size === 1 ? '' : 's'})` : ''}
+        </label>
+      )}
       <ul className="lista">
         {lista?.map((m) => (
           <li key={m.id}>
+            {rol !== 'cliente' && (
+              <label className="elegir-moto" aria-label={`Elegir ${m.vin} para exportar`}>
+                <input type="checkbox" checked={elegidas.has(m.id)} onChange={() => alternar(m.id)} />
+              </label>
+            )}
             <Link to={`/motos/${m.id}`}>
               <div><strong>{[m.marca, m.modelo].filter(Boolean).join(' ') || m.vin}</strong><span>{[m.color, m.factura_numero && `factura ${m.factura_numero}`].filter(Boolean).join(', ')}</span></div>
               <Grabado valor={m.vin} />

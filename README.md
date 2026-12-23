@@ -53,7 +53,7 @@ Cree antes la base: `docker compose exec db createdb -U sumoto sumoto_test`.
 ## Producción
 `docker build -t sumoto-improntas .` y ejecute con `DATABASE_URL`, `JWT_SECRET`, `CORS_ORIGIN`, las variables de visión y almacenamiento. Necesita HTTPS por delante, `STORAGE_DRIVER=s3` (o un volumen en `/app/uploads`) y copias de respaldo de la base y las fotos. Para el primer administrador: `docker exec -e ADMIN_EMAIL=... -e ADMIN_PASSWORD=... <contenedor> node dist/db/seed.js`.
 
-## Dónde ajustar
+## Dónde ajustarx
 | Qué | Archivo |
 |---|---|
 | Reglas y estados | `backend/src/services/reglas.ts` |
