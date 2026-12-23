@@ -17,7 +17,7 @@ const ASESORES: [string, string, string, string[]][] = [
   ['alejandra.amezquita', 'Amezquita Maira Alejandra', '1192800537', ['Suzuki']],
   ['alejandra.arcila', 'Arcila Arango Alejandra', '1113670027', ['Suzuki']],
   ['alethza.ramirez', 'Ramirez Hoyos Alethza', '1114623390', ['Bajaj']],
-  ['angelica.ulcue', 'Ulcue Sanchez Angelica Maria', '1107512071', ['Auteco', 'Zontes', 'Ceronte', 'Victory', 'Kymco']],
+  ['angelica.ulcue', 'Ulcue Sanchez Angelica Maria', '1107512071', ['Auteco', 'TVS', 'Zontes', 'Ceronte', 'Victory', 'Kymco']],
   ['claudia.calle', 'Calle Orjuela Claudia Lorena', '1113622073', ['AKT']],
   ['claudia.serna', 'Serna Alvarez Claudia Yasmin', '67018103', ['Suzuki']],
   ['cynthia.garcia', 'Garcia Varela Cynthia Antonella', '1007700377', ['Suzuki']],
@@ -40,7 +40,7 @@ const ASESORES: [string, string, string, string[]][] = [
   ['juliana.duran', 'Duran Ordoñez Juliana', '1192811503', ['Hero', 'Fratelli']],
   ['kerlin.riascos', 'Riascos Pizarro Kerlin Yuliana', '1006217193', ['Suzuki']],
   ['laura.marin', 'Marin Guzman Laura Maria', '1115083176', ['AKT']],
-  ['leydi.marulanda', 'Marulanda Martinez Leydi Jovanna', '31582897', ['Auteco', 'Zontes', 'Ceronte', 'Victory', 'Kymco']],
+  ['leydi.marulanda', 'Marulanda Martinez Leydi Jovanna', '31582897', ['Auteco', 'TVS', 'Zontes', 'Ceronte', 'Victory', 'Kymco']],
   ['luisa.jaramillo', 'Jaramillo Mora Luisa Fernanda', '1113669806', ['Bajaj']],
   ['magali.escobar', 'Escobar Villamil Magali', '1114835617', ['Suzuki']],
   ['magda.garcia', 'Garcia Jaramillo Magda Yuliet', '66782057', ['AKT']],
@@ -75,7 +75,7 @@ const JEFES: [string, string, string, string[]][] = [
   ['diana.castillo', 'Castillo Londoño Diana Mercedes', '1116250963', ['Suzuki']],
   ['jefferson.diaz', 'Diaz Martinez Jefferson', '1144141364', ['Hero', 'Fratelli']],
   ['katherine.cuevas', 'Cuevas Morales Katherine', '1113689454', ['Suzuki']],
-  ['luis.benitez', 'Benitez Rondon Luis Felipe', '1116246691', ['Auteco', 'Zontes', 'Ceronte', 'Victory', 'Kymco']],
+  ['luis.benitez', 'Benitez Rondon Luis Felipe', '1116246691', ['Auteco', 'TVS', 'Zontes', 'Ceronte', 'Victory', 'Kymco', 'Bajaj', 'Honda']],
   ['miller.solarte', 'Solarte Ibarra Miller Orlando', '14696449', ['AKT']],
 ];
 for (const [usuario, nombre, cedula, marcas] of JEFES) {
@@ -86,6 +86,19 @@ for (const [usuario, nombre, cedula, marcas] of JEFES) {
     [nombre, correo, await bcrypt.hash(cedula, 12), marcas, c.id]);
 }
 console.log(`${JEFES.length} jefes comerciales verificados (admin de sus marcas, clave: su cédula).`);
+
+// Corrección única (una sola vez por base): TVS se agrega a las cuentas del centro Auteco y
+// el jefe Benitez recibe Bajaj y Honda. Solo se aplica a quien conserve exactamente las marcas
+// originales de la siembra; si alguien las editó a mano en Usuarios, se respeta.
+const correccion = await q("INSERT INTO migraciones (id) VALUES ('auteco-tvs-benitez') ON CONFLICT DO NOTHING RETURNING id");
+if (correccion.length) {
+  const viejas = ['Auteco', 'Zontes', 'Ceronte', 'Victory', 'Kymco'];
+  await q(`UPDATE usuarios SET marcas=$1 WHERE rol='operario' AND marcas=$2`,
+    [['Auteco', 'TVS', 'Zontes', 'Ceronte', 'Victory', 'Kymco'], viejas]);
+  await q(`UPDATE usuarios SET marcas=$1 WHERE email='luis.benitez@sumoto.com.co' AND marcas=$2`,
+    [['Auteco', 'TVS', 'Zontes', 'Ceronte', 'Victory', 'Kymco', 'Bajaj', 'Honda'], viejas]);
+  console.log('Corrección aplicada: TVS en el centro Auteco; Benitez con Bajaj y Honda.');
+}
 
 // Las cuentas genéricas del arranque se borran: el registro ya es personal por asesor.
 // Si alguna llegara a tener motos o capturas a su nombre, no se puede borrar sin romper la trazabilidad: queda desactivada.

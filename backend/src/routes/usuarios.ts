@@ -18,14 +18,6 @@ auth.post('/login', limite, async (req, res) => {
   res.json({ token: firmar(u.id), usuario: { id: u.id, nombre: u.nombre, email: u.email, rol: u.rol, marcas: u.marcas ?? [] } });
 });
 
-auth.put('/password', autenticar, async (req, res) => {
-  const d = z.object({ actual: z.string(), nueva: z.string().min(10) }).parse(req.body);
-  const [u] = await q('SELECT password_hash FROM usuarios WHERE id=$1', [req.usuario.id]);
-  if (!(await bcrypt.compare(d.actual, u.password_hash))) throw new ErrorHttp(400, 'La contraseña actual no coincide.');
-  await q('UPDATE usuarios SET password_hash=$1 WHERE id=$2', [await bcrypt.hash(d.nueva, 12), req.usuario.id]);
-  res.status(204).end();
-});
-
 // No hay registro público: así nadie puede crearse una cuenta y asociarse motos ajenas.
 export const usuarios = Router();
 usuarios.use(autenticar);

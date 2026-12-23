@@ -105,7 +105,6 @@ motos.post('/exportar.xlsx', permitir('admin', 'operario'), async (req, res) => 
   hoja.columns = [
     { key: 'chasis', width: 22 },      // NO. CHASIS
     { key: 'modelo', width: 14 },      // TIPO DE MOTO
-    { key: 'impronta', width: 34 },    // IMPRONTA CHASIS: espacio para pegar la cinta
     { key: 'vfisica', width: 9 },      // VERIFICACIÓN MOTO FÍSICA
     { key: 'factura', width: 13 },     // NO. FACTURA DE VTA
     { key: 'ffactura', width: 12 },    // FECHA DE FACTURA
@@ -120,13 +119,13 @@ motos.post('/exportar.xlsx', permitir('admin', 'operario'), async (req, res) => 
     { key: 'operario', width: 26 },
   ];
   // Encabezado del documento, como en el libro: título y fecha de elaboración.
-  hoja.mergeCells('A1:O1');
+  hoja.mergeCells('A1:N1');
   hoja.getCell('A1').value = 'REGISTRO DE MOTOCICLETAS — SUMOTO S.A.';
   hoja.getCell('A1').font = { bold: true, size: 13 };
-  hoja.mergeCells('A2:O2');
+  hoja.mergeCells('A2:N2');
   hoja.getCell('A2').value = `FECHA DE ELABORACIÓN: ${fechaExcel(new Date())}`;
   hoja.getCell('A2').font = { size: 10 };
-  const cabeceras = ['NO. CHASIS', 'TIPO DE MOTO', 'IMPRONTA CHASIS', 'VERIFICACIÓN MOTO FÍSICA', 'NO. FACTURA DE VTA', 'FECHA DE FACTURA', 'VERIFICACIÓN IMPRONTAS', 'ESPEJOS', 'LLAVES', 'BATERÍA', 'MANUAL GARANTÍA', 'MANUAL PROPIETARIO', 'MANIFIESTO', 'FECHA DE REGISTRO', 'REGISTRADA POR'];
+  const cabeceras = ['NO. CHASIS', 'TIPO DE MOTO', 'VERIFICACIÓN MOTO FÍSICA', 'NO. FACTURA DE VTA', 'FECHA DE FACTURA', 'VERIFICACIÓN IMPRONTAS', 'ESPEJOS', 'LLAVES', 'BATERÍA', 'MANUAL GARANTÍA', 'MANUAL PROPIETARIO', 'MANIFIESTO', 'FECHA DE REGISTRO', 'REGISTRADA POR'];
   const filaCab = hoja.getRow(3);
   cabeceras.forEach((c, i) => { filaCab.getCell(i + 1).value = c; });
   filaCab.height = 78;
@@ -134,15 +133,15 @@ motos.post('/exportar.xlsx', permitir('admin', 'operario'), async (req, res) => 
   filaCab.eachCell((celda, n) => {
     celda.font = { bold: true, size: 8 };
     celda.border = borde;
-    celda.alignment = n <= 3 || n >= 14
+    celda.alignment = n <= 2 || n >= 13
       ? { horizontal: 'center', vertical: 'middle', wrapText: true }
       : { horizontal: 'center', vertical: 'bottom', textRotation: 90, wrapText: true };
   });
   // La verificación de la moto física lleva el fondo amarillo del libro.
-  filaCab.getCell(4).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFF00' } };
+  filaCab.getCell(3).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFF00' } };
   for (const m of filas) {
     const fila = hoja.addRow({
-      chasis: m.numero_chasis ?? '', modelo: m.modelo ?? '', impronta: '',
+      chasis: m.numero_chasis ?? '', modelo: m.modelo ?? '',
       vfisica: '', factura: m.factura_numero ?? '', ffactura: '', vimpronta: '',
       espejos: '', llaves: '', bateria: '', mgarantia: '', mpropietario: '',
       manifiesto: m.manifiesto_numero ?? '',
@@ -204,6 +203,130 @@ motos.post('/lectura', permitir('admin', 'operario'), limiteLectura, subir.field
   if (local.problemas.length) return void res.json({ numero: '', legible: false, confianza: 0, problemas: local.problemas });
   const lectura = await leerImpronta(foto, d.tipo, null);
   res.json({ numero: normalizar(lectura.numero), legible: lectura.legible, confianza: lectura.confianza, problemas: [] });
+});
+
+/** Cotejo de inventario: se suben uno o más Excel (.xlsx) con chasis y el sistema cruza contra lo registrado.
+ *  Reporta lo que falta en el sistema, lo que falta en el archivo y las lecturas parecidas que no coinciden. */
+const subirExcel = multer({ storage: multer.memoryStorage(), limits: { fileSize: 12 * 1024 * 1024, files: 5 } });
+
+// Un chasis es letras y dígitos sin separadores; exigimos al menos una letra para no confundir teléfonos o precios.
+const pareceChasis = (v: string) => {
+  const n = normalizar(v);
+  return n.length >= 6 && n.length <= 25 && /^[A-Z0-9]+$/.test(n) && /[A-Z]/.test(n) ? n : '';
+};
+
+/** Distancia de edición acotada a 2: suficiente para detectar un carácter mal leído o digitado. */
+function distancia(a: string, b: string): number {
+  if (Math.abs(a.length - b.length) > 2) return 3;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    let mejor = i;
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      mejor = Math.min(mejor, cur[j]);
+    }
+    if (mejor > 2) return 3;
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+interface FilaArchivo { chasis: string; modelo: string; archivo: string }
+
+async function extraerChasis(buffer: Buffer, archivo: string): Promise<FilaArchivo[]> {
+  const libro = new ExcelJS.Workbook();
+  await libro.xlsx.load(buffer as unknown as Parameters<ExcelJS.Workbook['xlsx']['load']>[0]);
+  const salida: FilaArchivo[] = [];
+  for (const hoja of libro.worksheets) {
+    // 1) Encabezado explícito: una celda que diga "chasis" en las primeras filas, como en el Excel que exporta el sistema.
+    let colChasis = 0, colModelo = 0, filaInicio = 1;
+    hoja.eachRow((fila, n) => {
+      if (n > 8 || colChasis) return;
+      fila.eachCell((celda, col) => {
+        const t = String(celda.value ?? '').toLowerCase();
+        if (!colChasis && t.includes('chasis')) { colChasis = col; filaInicio = n + 1; }
+        if (!colModelo && (t.includes('tipo de moto') || t.trim() === 'modelo')) colModelo = col;
+      });
+    });
+    // 2) Sin encabezado: la columna con más valores con forma de chasis en las primeras filas.
+    if (!colChasis) {
+      const votos = new Map<number, number>();
+      hoja.eachRow((fila, n) => {
+        if (n > 200) return;
+        fila.eachCell((celda, col) => {
+          const v = celda.value;
+          if ((typeof v === 'string' || typeof v === 'number') && pareceChasis(String(v))) votos.set(col, (votos.get(col) ?? 0) + 1);
+        });
+      });
+      const mejor = [...votos.entries()].sort((a, b) => b[1] - a[1])[0];
+      if (mejor && mejor[1] >= 2) { colChasis = mejor[0]; filaInicio = 1; }
+    }
+    if (!colChasis) continue;
+    hoja.eachRow((fila, n) => {
+      if (n < filaInicio) return;
+      const crudo = fila.getCell(colChasis).value;
+      if (typeof crudo !== 'string' && typeof crudo !== 'number') return;
+      const chasis = pareceChasis(String(crudo));
+      if (!chasis) return;
+      const modelo = colModelo ? String(fila.getCell(colModelo).value ?? '').trim() : '';
+      salida.push({ chasis, modelo, archivo });
+    });
+  }
+  return salida;
+}
+
+motos.post('/cotejar', permitir('admin', 'operario'), subirExcel.array('archivos', 5), async (req, res) => {
+  const archivos = req.files as Express.Multer.File[] | undefined;
+  if (!archivos?.length) throw new ErrorHttp(400, 'Adjunte al menos un archivo Excel (.xlsx).');
+  const leidas: FilaArchivo[] = [];
+  for (const f of archivos) {
+    try { leidas.push(...await extraerChasis(f.buffer, f.originalname)); }
+    catch { throw new ErrorHttp(400, `El archivo ${f.originalname} no se pudo leer. Guárdelo como .xlsx e intente de nuevo.`); }
+  }
+  // Un chasis repetido dentro de los archivos cuenta una sola vez (se queda la primera aparición).
+  const vistos = new Map<string, FilaArchivo>();
+  for (const f of leidas) if (!vistos.has(f.chasis)) vistos.set(f.chasis, f);
+
+  const a = alcance(req.usuario);
+  const registradas = await q(`SELECT m.numero_chasis,m.modelo,m.vin,m.creado_en,o.nombre AS operario_nombre
+    FROM motocicletas m JOIN usuarios o ON o.id=m.operario_id WHERE ${a.sql}`, a.p);
+  const enSistema = new Map<string, { modelo: string; vin: string; operario: string; fecha: string }>();
+  for (const m of registradas) {
+    const n = normalizar(m.numero_chasis ?? '');
+    if (n && !enSistema.has(n)) enSistema.set(n, { modelo: m.modelo ?? '', vin: m.vin, operario: m.operario_nombre, fecha: fechaExcel(m.creado_en) });
+  }
+
+  const faltanEnSistema: { chasis: string; modelo: string; archivo: string }[] = [];
+  const noCoinciden: { chasis: string; modeloArchivo: string; modeloSistema: string }[] = [];
+  const parecidos: { chasisArchivo: string; chasisSistema: string; archivo: string }[] = [];
+  const simplifica = (t: string) => t.toLowerCase().replace(/[^a-z0-9ñ]/g, '');
+  for (const [chasis, f] of vistos) {
+    const reg = enSistema.get(chasis);
+    if (reg) {
+      if (f.modelo && reg.modelo && simplifica(f.modelo) !== simplifica(reg.modelo)) {
+        noCoinciden.push({ chasis, modeloArchivo: f.modelo, modeloSistema: reg.modelo });
+      }
+      continue;
+    }
+    // ¿Será el mismo vehículo con un carácter mal leído o digitado? Sale en la lista de parecidos
+    // en vez de la de faltantes: hay que verificarlo físicamente antes de radicarlo como nuevo.
+    let parecido = false;
+    for (const [candidato] of enSistema) {
+      if (distancia(chasis, candidato) <= 2) { parecidos.push({ chasisArchivo: chasis, chasisSistema: candidato, archivo: f.archivo }); parecido = true; break; }
+    }
+    if (!parecido) faltanEnSistema.push({ chasis, modelo: f.modelo, archivo: f.archivo });
+  }
+  const faltanEnArchivo = [...enSistema.entries()]
+    .filter(([c]) => !vistos.has(c))
+    .map(([chasis, m]) => ({ chasis, ...m }));
+
+  res.json({
+    archivos: archivos.length, filasLeidas: leidas.length,
+    enArchivo: vistos.size, enSistema: enSistema.size,
+    coinciden: vistos.size - faltanEnSistema.length - parecidos.length,
+    faltanEnSistema, faltanEnArchivo, noCoinciden, parecidos,
+  });
 });
 
 /** Registro con cámara: llegan los datos ya confirmados por el asesor y las fotos en una sola petición.

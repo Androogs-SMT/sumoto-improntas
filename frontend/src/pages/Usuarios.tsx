@@ -4,7 +4,7 @@ import { api, sesion } from '../lib/api';
 interface Fila { id: string; nombre: string; email: string; rol: string; activo: boolean; marcas: string[] }
 
 // Las marcas que el concesionario trabaja: de aquí salen las que se asignan a cada asesor.
-const CATALOGO = ['Suzuki', 'Hero', 'Bajaj', 'AKT', 'Honda', 'Auteco', 'Zontes', 'Ceronte', 'Victory', 'Kymco', 'Fratelli'];
+const CATALOGO = ['Suzuki', 'Hero', 'Bajaj', 'AKT', 'Honda', 'Auteco', 'TVS', 'Zontes', 'Ceronte', 'Victory', 'Kymco', 'Fratelli'];
 
 function Chips({ elegidas, alternar }: { elegidas: Set<string>; alternar: (m: string) => void }) {
   return (

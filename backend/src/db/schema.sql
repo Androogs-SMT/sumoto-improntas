@@ -5,6 +5,11 @@ CREATE TABLE IF NOT EXISTS concesionarios (
   nombre text NOT NULL UNIQUE
 );
 
+CREATE TABLE IF NOT EXISTS migraciones (
+  id text PRIMARY KEY,
+  aplicada_en timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS usuarios (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   nombre text NOT NULL,

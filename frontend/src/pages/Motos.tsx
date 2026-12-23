@@ -86,6 +86,7 @@ export function Motos() {
             <button type="button" className="boton" onClick={exportar} disabled={elegidas.size === 0}>
               Exportar a Excel{elegidas.size > 0 ? ` (${elegidas.size})` : ''}
             </button>
+            <Link className="boton" to="/cotejar">Cotejar inventario</Link>
             <Link className="boton principal" to="/motos/nueva">Registrar moto</Link>
           </div>
         )}

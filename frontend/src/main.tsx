@@ -15,6 +15,7 @@ import { Motos } from './pages/Motos';
 import { NuevaMoto } from './pages/NuevaMoto';
 import { Detalle } from './pages/Detalle';
 import { Usuarios } from './pages/Usuarios';
+import { Cotejar } from './pages/Cotejar';
 import { Cuenta } from './pages/Cuenta';
 
 registerSW({ immediate: true });
@@ -52,6 +53,7 @@ function App() {
           {interno && <Route path="/motos/nueva" element={<NuevaMoto />} />}
           <Route path="/motos/:id" element={<Detalle />} />
           {interno && <Route path="/usuarios" element={<Usuarios />} />}
+          {interno && <Route path="/cotejar" element={<Cotejar />} />}
           <Route path="/cuenta" element={<Cuenta />} />
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>

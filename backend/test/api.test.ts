@@ -258,6 +258,32 @@ test('jefe comercial: ve lo de los asesores de sus marcas, no lo demás; no gest
   assert.ok(listaAdmin.length > listaJefe.length, 'el maestro debe ver más motos que el jefe');
 });
 
+test('cotejo: cruza un Excel de inventario contra lo registrado', async () => {
+  const ExcelJS = (await import('exceljs')).default;
+  const libro = new ExcelJS.Workbook();
+  const hoja = libro.addWorksheet('Inv');
+  hoja.addRow(['NO. CHASIS', 'TIPO DE MOTO']);
+  hoja.addRow(['CH123456', 'Prueba']);        // exacto, modelo igual: coincide
+  hoja.addRow(['CHEDIT001AA', 'ZZZDIFF']);     // exacto pero modelo distinto: no coincide
+  hoja.addRow(['ZZNUEVO001X', '']);            // no registrado: falta en el sistema
+  hoja.addRow(['CHEDIT001AB', '']);            // un carácter distinto de CHEDIT001AA: parecido
+  const buffer = Buffer.from(await libro.xlsx.writeBuffer());
+  const r = await api('op1').post('/api/motos/cotejar').attach('archivos', buffer, 'inventario.xlsx');
+  assert.equal(r.status, 200, r.text);
+  const rep = r.body;
+  assert.equal(rep.enArchivo, 4);
+  assert.ok(rep.coinciden >= 1, 'el exacto debe contar como coincidencia');
+  assert.ok(rep.faltanEnSistema.some((f: { chasis: string }) => f.chasis === 'ZZNUEVO001X'), 'falta el nuevo');
+  assert.ok(!rep.faltanEnSistema.some((f: { chasis: string }) => f.chasis === 'CHEDIT001AB'), 'el parecido no es faltante');
+  assert.ok(rep.parecidos.some((f: { chasisArchivo: string }) => f.chasisArchivo === 'CHEDIT001AB'), 'avisa el parecido');
+  assert.ok(rep.noCoinciden.some((f: { chasis: string }) => f.chasis === 'CHEDIT001AA'), 'avisa el modelo distinto');
+  assert.ok(!rep.faltanEnArchivo.some((f: { chasis: string }) => f.chasis === 'CH123456'), 'el registrado no falta en archivo');
+  // op2 no registró nada: para él todo lo del sistema ajeno no existe en el cruce
+  const r2 = await api('op2').post('/api/motos/cotejar').attach('archivos', buffer, 'inventario.xlsx');
+  assert.equal(r2.body.enSistema, 0);
+  assert.equal((await api('cli1').post('/api/motos/cotejar').attach('archivos', buffer, 'inventario.xlsx')).status, 403);
+});
+
 test('operario no puede crear administradores', async () => {
   const r = await api('op1').post('/api/usuarios').send({ nombre: 'Intruso', email: 'x@t.co', password: clave, rol: 'admin' });
   assert.equal(r.status, 403);
@@ -335,10 +361,10 @@ test('exportar inventario a Excel: contenido, selección de motos y permisos', a
   assert.match(String(hoja.getCell('A1').value), /SUMOTO/);
   assert.equal(hoja.getRow(3).getCell(1).value, 'NO. CHASIS');
   assert.equal(hoja.getRow(3).getCell(2).value, 'TIPO DE MOTO');
-  assert.equal(hoja.getRow(3).getCell(3).value, 'IMPRONTA CHASIS');
-  assert.equal(hoja.getRow(3).getCell(13).value, 'MANIFIESTO');
-  assert.equal(hoja.getRow(3).getCell(14).value, 'FECHA DE REGISTRO');
-  assert.equal(hoja.getRow(3).getCell(15).value, 'REGISTRADA POR');
+  assert.equal(hoja.getRow(3).getCell(3).value, 'VERIFICACIÓN MOTO FÍSICA');
+  assert.equal(hoja.getRow(3).getCell(12).value, 'MANIFIESTO');
+  assert.equal(hoja.getRow(3).getCell(13).value, 'FECHA DE REGISTRO');
+  assert.equal(hoja.getRow(3).getCell(14).value, 'REGISTRADA POR');
   const filas = hoja.rowCount - 3; // fila 1-2 encabezado del documento, fila 3 cabeceras
   assert.ok(filas >= 4, `op1 debía ver sus motos, hay ${filas}`); // las registradas en las pruebas anteriores
   // los chasis registrados aparecen en la primera columna y la factura en la quinta

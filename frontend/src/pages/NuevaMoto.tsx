@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, sesion, type Tipo } from '../lib/api';
 import { Camara } from '../components/Camara';
+import { SelectorModelo } from '../components/SelectorModelo';
 
 interface Lectura { numero: string; legible: boolean; confianza: number; problemas: string[] }
 interface Tomada { blob: Blob; lectura: Lectura | null; errorLectura?: string }
@@ -13,7 +14,7 @@ const PASOS: { tipo: Tipo; nombre: string; ayuda: string }[] = [
 
 // Catálogo completo del concesionario: lo usa el admin y los operarios sin marcas asignadas.
 // Un operario con marcas asignadas solo ve las suyas y no puede escribir otra.
-const CATALOGO = ['Suzuki', 'Hero', 'Bajaj', 'AKT', 'Honda', 'Auteco', 'Zontes', 'Ceronte', 'Victory', 'Kymco', 'Fratelli'];
+const CATALOGO = ['Suzuki', 'Hero', 'Bajaj', 'AKT', 'Honda', 'Auteco', 'TVS', 'Zontes', 'Ceronte', 'Victory', 'Kymco', 'Fratelli'];
 
 export function NuevaMoto() {
   const ir = useNavigate();
@@ -115,8 +116,8 @@ export function NuevaMoto() {
           )}
           {tomada.errorLectura && <p className="aviso">No se pudo leer en este momento ({tomada.errorLectura}). Puede continuar y digitar el número a mano.</p>}
           <div className="acciones">
-            <button className="boton principal" onClick={continuar}>{actual + 1 < PASOS.length ? 'Usarla y fotografiar el motor' : 'Usarla y continuar'}</button>
-            {actual + 1 < PASOS.length && <button className="boton" onClick={omitirMotor}>Usarla y omitir el motor</button>}
+            {actual + 1 < PASOS.length && <button className="boton principal" onClick={omitirMotor}>Usarla y omitir el motor</button>}
+            <button className={`boton ${actual + 1 < PASOS.length ? '' : 'principal'}`} onClick={continuar}>{actual + 1 < PASOS.length ? 'Usarla y fotografiar el motor' : 'Usarla y continuar'}</button>
             <button className="boton" onClick={repetir}>Repetir foto</button>
           </div>
         </section>
@@ -152,7 +153,7 @@ export function NuevaMoto() {
               {marcaSel === 'Otra' && <input autoComplete="off" placeholder="Escriba la marca" value={marcaOtra} onChange={(e) => setMarcaOtra(e.target.value)} />}
               <input type="hidden" name="marca" value={marcaSel === 'Otra' ? marcaOtra : marcaSel} />
             </div>
-            {campo('modelo', 'Modelo (opcional)')}
+            <SelectorModelo key={marcaSel} marca={marcaSel === 'Otra' ? marcaOtra : marcaSel} />
             {campo('color', 'Color (opcional)')}
             {campo('placa', 'Placa, si ya tiene (opcional)', { maxLength: 8, className: 'mayus' })}
             {campo('factura_numero', 'Número de factura (opcional)')}

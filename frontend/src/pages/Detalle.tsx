@@ -4,9 +4,10 @@ import { api, sesion, type Impronta, type Moto, type Tipo } from '../lib/api';
 import { descartar, encolar, pendientes, sincronizar, type Captura } from '../lib/cola';
 import { Camara } from '../components/Camara';
 import { Estado, Foto, Grabado, Progreso } from '../components/Comunes';
+import { SelectorModelo } from '../components/SelectorModelo';
 
 const TIPOS: { tipo: Tipo; nombre: string }[] = [{ tipo: 'CHASIS', nombre: 'Chasis' }, { tipo: 'MOTOR', nombre: 'Motor' }];
-const CATALOGO = ['Suzuki', 'Hero', 'Bajaj', 'AKT', 'Honda', 'Auteco', 'Zontes', 'Ceronte', 'Victory', 'Kymco', 'Fratelli'];
+const CATALOGO = ['Suzuki', 'Hero', 'Bajaj', 'AKT', 'Honda', 'Auteco', 'TVS', 'Zontes', 'Ceronte', 'Victory', 'Kymco', 'Fratelli'];
 
 export function Detalle() {
   const { id } = useParams() as { id: string };
@@ -17,6 +18,7 @@ export function Detalle() {
   const [error, setError] = useState('');
   const [captura, setCaptura] = useState<{ tipo: Tipo }>();
   const [editando, setEditando] = useState(false);
+  const [marcaEdicion, setMarcaEdicion] = useState('');
   const [clientes, setClientes] = useState<{ id: string; nombre: string; email: string }[]>([]);
 
   const cargar = useCallback(() => {
@@ -98,7 +100,7 @@ export function Detalle() {
 
       {interno && (
         <div className="acciones">
-          <button className="boton" onClick={() => setEditando((v) => !v)}>{editando ? 'Cancelar edición' : 'Editar datos'}</button>
+          <button className="boton" onClick={() => { setMarcaEdicion(moto.marca ?? ''); setEditando((v) => !v); }}>{editando ? 'Cancelar edición' : 'Editar datos'}</button>
           {moto.estado === 'VALIDADAS' && <button className="boton" onClick={expediente}>Descargar expediente PDF</button>}
         </div>
       )}
@@ -109,15 +111,15 @@ export function Detalle() {
             <p className="nota">El chasis y el motor no se corrigen aquí: se repite la captura con una foto nueva.</p>
             <label>VIN<input name="vin" defaultValue={moto.vin ?? ''} /></label>
             {usuario.rol === 'operario' && usuario.marcas?.length ? (
-              <label>Marca<select name="marca" defaultValue={moto.marca ?? ''}>
+              <label>Marca<select name="marca" defaultValue={moto.marca ?? ''} onChange={(e) => setMarcaEdicion(e.target.value)}>
                 <option value="">Sin marca</option>
                 {usuario.marcas.map((x) => <option key={x} value={x}>{x}</option>)}
               </select></label>
             ) : (
-              <label>Marca<input name="marca" list="catalogo-marcas" defaultValue={moto.marca ?? ''} /></label>
+              <label>Marca<input name="marca" list="catalogo-marcas" defaultValue={moto.marca ?? ''} onChange={(e) => setMarcaEdicion(e.target.value)} /></label>
             )}
             <datalist id="catalogo-marcas">{CATALOGO.map((x) => <option key={x} value={x} />)}</datalist>
-            <label>Modelo<input name="modelo" defaultValue={moto.modelo ?? ''} /></label>
+            <SelectorModelo key={marcaEdicion} marca={marcaEdicion} inicial={moto.modelo ?? ''} />
             <label>Color<input name="color" defaultValue={moto.color ?? ''} /></label>
             <label>Placa<input name="placa" defaultValue={moto.placa ?? ''} maxLength={8} /></label>
             <label>Factura de venta<input name="factura_numero" defaultValue={moto.factura_numero ?? ''} /></label>
