@@ -11,7 +11,7 @@ export default defineConfig(({ mode }) => ({
     VitePWA({
       registerType: 'autoUpdate',
       manifest: {
-        name: 'SUMOTO Improntas', short_name: 'Improntas', lang: 'es-CO', display: 'standalone',
+        name: 'SUMOTO', short_name: 'SUMOTO', lang: 'es-CO', display: 'standalone',
         theme_color: '#19255b', background_color: '#ffffff',
         icons: [
           ...[192, 512].map((s) => ({ src: `/brand/icon-${s}.png`, sizes: `${s}x${s}`, type: 'image/png', purpose: 'any' as const })),
