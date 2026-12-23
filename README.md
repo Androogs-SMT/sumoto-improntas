@@ -61,7 +61,6 @@ Cree antes la base: `docker compose exec db createdb -U sumoto sumoto_test`.
 | Umbrales de nitidez, reflejo y confianza | `backend/.env` |
 | Instrucción al modelo de visión | `backend/src/services/vision.ts` |
 | Formato del PDF del expediente | `backend/src/services/pdf.ts` |
-| Relleno del formulario de traspaso | `backend/src/services/traspaso.ts` (coordenadas) |
 | Base de datos | `backend/src/db/schema.sql` |
 | Colores y estilos | `frontend/src/styles/app.css` |
 | Logos | `frontend/public/brand/` y `backend/assets/` |

@@ -177,13 +177,6 @@ test('expediente, envío a tránsito y bloqueo de retomas', async () => {
   const pdf = await api('op1').get(`/api/motos/${moto}/expediente.pdf`);
   assert.equal(pdf.status, 200);
   assert.equal(pdf.headers['content-type'], 'application/pdf');
-  // el formulario de traspaso lleva los números en las casillas de improntas
-  const traspaso = await api('op1').get(`/api/motos/${moto}/traspaso.pdf`);
-  assert.equal(traspaso.status, 200);
-  assert.equal(traspaso.headers['content-type'], 'application/pdf');
-  assert.equal(traspaso.body.subarray(0, 5).toString(), '%PDF-');
-  assert.equal(traspaso.body.length > 60000, true); // el formulario oficial pesa ~79 KB sin rellenar
-  assert.equal((await api('cli1').get(`/api/motos/${moto}/traspaso.pdf`)).status, 403);
   assert.equal((await api('op1').post(`/api/motos/${moto}/estado`).send({ estado: 'ENVIADAS_TRANSITO' })).status, 204);
   assert.equal((await capturar('op1', 'CHASIS')).status, 409);
   assert.equal((await api('op1').post(`/api/motos/${moto}/estado`).send({ estado: 'MATRICULADA' })).status, 403);

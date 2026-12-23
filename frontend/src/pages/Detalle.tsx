@@ -42,7 +42,6 @@ export function Detalle() {
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
   });
   const expediente = () => descargarPdf(`/motos/${id}/expediente.pdf`, `Expediente ${moto!.vin}.pdf`);
-  const traspaso = () => descargarPdf(`/motos/${id}/traspaso.pdf`, `Traspaso ${moto!.vin}.pdf`);
 
   if (!moto) return error ? <p className="error" role="alert">{error}</p> : <p>Cargando…</p>;
   const cerrada = moto.estado === 'ENVIADAS_TRANSITO' || moto.estado === 'MATRICULADA';
@@ -95,7 +94,6 @@ export function Detalle() {
         <div className="acciones">
           {moto.estado === 'VALIDADAS' && <button className="boton principal" onClick={() => cambiar('ENVIADAS_TRANSITO', '¿Confirma que el expediente ya se entregó a tránsito? Después no se podrán repetir capturas.')}>Marcar como enviada a tránsito</button>}
           {['VALIDADAS', 'ENVIADAS_TRANSITO', 'MATRICULADA'].includes(moto.estado) && <button className="boton" onClick={expediente}>Descargar expediente PDF</button>}
-          <button className="boton" onClick={traspaso}>Descargar formulario de traspaso</button>
           {usuario.rol === 'admin' && moto.estado === 'ENVIADAS_TRANSITO' && <>
             <button className="boton principal" onClick={() => cambiar('MATRICULADA', '¿Confirma que la moto quedó matriculada?')}>Marcar como matriculada</button>
             <button className="boton" onClick={() => cambiar('IMPRONTAS_TOMADAS', '')}>Registrar devolución</button>

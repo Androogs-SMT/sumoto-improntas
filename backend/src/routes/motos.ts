@@ -12,7 +12,6 @@ import { revisarCalidad } from '../services/calidad.js';
 import { leerImpronta, type Lectura } from '../services/vision.js';
 import { guardar, leer } from '../services/storage.js';
 import { expedientePdf } from '../services/pdf.js';
-import { formularioTraspaso } from '../services/traspaso.js';
 import ExcelJS from 'exceljs';
 
 export const motos = Router();
@@ -379,10 +378,3 @@ motos.get('/:id/expediente.pdf', permitir('admin', 'operario'), async (req, res)
   await expedientePdf(m, improntas, res);
 });
 
-/** El formulario oficial de trámites con los números en la sección 16 y en las casillas de improntas. */
-motos.get('/:id/traspaso.pdf', permitir('admin', 'operario'), async (req, res) => {
-  const m = await motoVisible(req.usuario, req.params.id as string);
-  await q("INSERT INTO improntas_historial (motocicleta_id,usuario_id,accion) VALUES ($1,$2,'TRASPASO_DESCARGADO')", [m.id, req.usuario.id]);
-  res.type('application/pdf').attachment(`Traspaso ${m.vin}.pdf`);
-  res.send(Buffer.from(await formularioTraspaso(m)));
-});
