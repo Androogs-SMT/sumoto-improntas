@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS motocicletas (
   factura_numero text,
   manifiesto_numero text,
   estado text NOT NULL DEFAULT 'RECIBIDA'
-    CHECK (estado IN ('RECIBIDA','IMPRONTAS_TOMADAS','VALIDADAS','ENVIADAS_TRANSITO','MATRICULADA')),
+    CHECK (estado IN ('RECIBIDA','IMPRONTAS_TOMADAS','VALIDADAS')),
   creado_en timestamptz NOT NULL DEFAULT now(),
   UNIQUE (concesionario_id, vin)
 );
@@ -78,3 +78,8 @@ ALTER TABLE motocicletas ALTER COLUMN color DROP NOT NULL;
 ALTER TABLE motocicletas ALTER COLUMN factura_numero DROP NOT NULL;
 
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS marcas text[] NOT NULL DEFAULT '{}';
+
+-- Migración: el flujo ya no tiene trámite de tránsito; las motos que estaban en ese paso quedan validadas.
+UPDATE motocicletas SET estado='VALIDADAS' WHERE estado IN ('ENVIADAS_TRANSITO','MATRICULADA');
+ALTER TABLE motocicletas DROP CONSTRAINT IF EXISTS motocicletas_estado_check;
+ALTER TABLE motocicletas ADD CONSTRAINT motocicletas_estado_check CHECK (estado IN ('RECIBIDA','IMPRONTAS_TOMADAS','VALIDADAS'));

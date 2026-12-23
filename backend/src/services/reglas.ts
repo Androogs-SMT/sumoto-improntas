@@ -3,7 +3,7 @@ export const TIPOS = ['CHASIS', 'MOTOR'] as const;
 export type Tipo = (typeof TIPOS)[number];
 // Para validar la moto solo se exige el chasis; el motor es evidencia opcional que el asesor decide tomar o no.
 export const OBLIGATORIOS: Tipo[] = ['CHASIS'];
-export type Estado = 'RECIBIDA' | 'IMPRONTAS_TOMADAS' | 'VALIDADAS' | 'ENVIADAS_TRANSITO' | 'MATRICULADA';
+export type Estado = 'RECIBIDA' | 'IMPRONTAS_TOMADAS' | 'VALIDADAS';
 
 /** Quita espacios, guiones y marcas; NO corrige O/0, I/1 ni B/8: esas diferencias deben verse. */
 export const normalizar = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -17,4 +17,3 @@ export function estadoSegunImprontas(v: Vigente[]): 'RECIBIDA' | 'IMPRONTAS_TOMA
   return porTipo.every((i) => i!.calidad === 'APROBADA' && !i!.discrepancia) ? 'VALIDADAS' : 'IMPRONTAS_TOMADAS';
 }
 
-export const bloqueada = (e: Estado) => e === 'ENVIADAS_TRANSITO' || e === 'MATRICULADA';

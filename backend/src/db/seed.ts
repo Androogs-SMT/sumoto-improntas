@@ -69,8 +69,13 @@ for (const [usuario, nombre, cedula, marcas] of ASESORES) {
 }
 console.log(`${ASESORES.length} asesores comerciales verificados (nombre.apellido, clave: su cédula).`);
 
-// Las cuentas genéricas del arranque quedan desactivadas: el registro ya es personal por asesor.
-await q("UPDATE usuarios SET activo=false WHERE rol='operario' AND email = ANY($1)",
-  [['usuario.hero@sumoto.com.co','usuario.suzuki@sumoto.com.co','usuario.auteco@sumoto.com.co','usuario.bajaj@sumoto.com.co','usuario.honda@sumoto.com.co','usuario.akt@sumoto.com.co']]);
+// Las cuentas genéricas del arranque se borran: el registro ya es personal por asesor.
+// Si alguna llegara a tener motos o capturas a su nombre, no se puede borrar sin romper la trazabilidad: queda desactivada.
+const GENERICAS = ['usuario.hero@sumoto.com.co','usuario.suzuki@sumoto.com.co','usuario.auteco@sumoto.com.co','usuario.bajaj@sumoto.com.co','usuario.honda@sumoto.com.co','usuario.akt@sumoto.com.co'];
+await q(`DELETE FROM usuarios u WHERE u.email = ANY($1)
+  AND NOT EXISTS (SELECT 1 FROM motocicletas m WHERE m.operario_id = u.id)
+  AND NOT EXISTS (SELECT 1 FROM improntas i WHERE i.usuario_id = u.id)
+  AND NOT EXISTS (SELECT 1 FROM improntas_historial h WHERE h.usuario_id = u.id)`, [GENERICAS]);
+await q("UPDATE usuarios SET activo=false WHERE rol='operario' AND email = ANY($1)", [GENERICAS]);
 
 await pool.end();

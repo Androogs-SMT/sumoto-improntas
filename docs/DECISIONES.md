@@ -24,7 +24,7 @@
 | Exportación a Excel | El listado permite elegir motos con casillas (o todas las visibles) y descargar solo esas en un .xlsx con el formato del libro físico de control: NO. CHASIS, TIPO DE MOTO, IMPRONTA CHASIS (columna amplia para pegar la cinta al imprimir), VERIFICACIÓN MOTO FÍSICA en amarillo, factura y su fecha, verificación de improntas y la lista de chequeo (espejos, llaves, batería, manuales, manifiesto) en vertical. El operario solo exporta lo que él registró aunque pida ids ajenos | El cotejo contra el inventario físico se hace en el mismo formato que ya usa el patio: el Excel impreso reemplaza la hoja del libro |
 | OCR | Tesseract en el servidor (`VISION_PROVIDER=local`), sin llaves ni salida de fotos; preproceso de imagen y lista blanca A-Z0-9 | El usuario no tiene llave de IA; la privacidad queda resuelta por diseño |
 | Fotos | Se guarda la llave, no una URL; se entregan con sesión | No exponer fotos con enlaces públicos |
-| Envío a tránsito | Solo marca el estado, a mano; admin puede registrar devolución | RUNT está fuera del MVP |
+| Sin trámite de tránsito | El flujo termina en Validadas; no hay estados de envío ni matrícula | El trámite ante el organismo es externo al sistema |
 | Rol asesor | No incluido | La tabla de roles define admin, operario y cliente |
 
 ## Marca

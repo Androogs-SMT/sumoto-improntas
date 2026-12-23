@@ -31,11 +31,6 @@ export function Detalle() {
     } catch { setError('No se pudo guardar la captura en este teléfono. Libere espacio e intente de nuevo.'); }
   }
   const accion = async (fn: () => Promise<unknown>) => { setError(''); try { await fn(); cargar(); } catch (e) { setError((e as Error).message); } };
-  const cambiar = (estado: string, pregunta: string) => {
-    const motivo = estado === 'IMPRONTAS_TOMADAS' ? prompt('Motivo de la devolución (mínimo 10 caracteres)') : undefined;
-    if (motivo === null || (motivo === undefined && !confirm(pregunta))) return;
-    accion(() => api.enviar('POST', `/motos/${id}/estado`, { estado, motivo }));
-  };
   const descargarPdf = (ruta: string, nombre: string) => accion(async () => {
     const url = URL.createObjectURL(await api.blob(ruta));
     Object.assign(document.createElement('a'), { href: url, download: nombre }).click();
@@ -44,8 +39,6 @@ export function Detalle() {
   const expediente = () => descargarPdf(`/motos/${id}/expediente.pdf`, `Expediente ${moto!.vin}.pdf`);
 
   if (!moto) return error ? <p className="error" role="alert">{error}</p> : <p>Cargando…</p>;
-  const cerrada = moto.estado === 'ENVIADAS_TRANSITO' || moto.estado === 'MATRICULADA';
-
   return (
     <>
       <div className="titulo"><div><h1>{[moto.marca, moto.modelo].filter(Boolean).join(' ') || moto.vin}</h1><p>{[moto.color, moto.factura_numero && `factura ${moto.factura_numero}`].filter(Boolean).join(', ')}{moto.cliente_nombre ? `, de ${moto.cliente_nombre}` : ''}</p></div><Estado e={moto.estado} /></div>
@@ -81,8 +74,8 @@ export function Detalle() {
                 <button className="enlace" onClick={() => c.error ? descartar(c.captura_id) : sincronizar()}>{c.error ? 'Descartar' : 'Enviar ahora'}</button></p>
             ))}
             <div className="acciones">
-              {interno && !cerrada && <button className={`boton ${ok ? '' : 'principal'}`} onClick={() => setCaptura({ tipo })}>{vigente ? 'Repetir captura' : 'Tomar impronta'}</button>}
-              {usuario.rol === 'admin' && !cerrada && vigente?.discrepancia && vigente.calidad === 'APROBADA' && (
+              {interno && <button className={`boton ${ok ? '' : 'principal'}`} onClick={() => setCaptura({ tipo })}>{vigente ? 'Repetir captura' : 'Tomar impronta'}</button>}
+              {usuario.rol === 'admin' && vigente?.discrepancia && vigente.calidad === 'APROBADA' && (
                 <button className="boton" onClick={() => { const motivo = prompt('Verifique la moto físicamente. ¿Por qué se acepta esta lectura? (mínimo 10 caracteres)'); if (motivo) accion(() => api.enviar('POST', `/motos/${id}/improntas/${vigente.id}/resolver`, { motivo })); }}>Aceptar diferencia</button>
               )}
             </div>
@@ -90,14 +83,9 @@ export function Detalle() {
         );
       })}
 
-      {interno && (
+      {interno && moto.estado === 'VALIDADAS' && (
         <div className="acciones">
-          {moto.estado === 'VALIDADAS' && <button className="boton principal" onClick={() => cambiar('ENVIADAS_TRANSITO', '¿Confirma que el expediente ya se entregó a tránsito? Después no se podrán repetir capturas.')}>Marcar como enviada a tránsito</button>}
-          {['VALIDADAS', 'ENVIADAS_TRANSITO', 'MATRICULADA'].includes(moto.estado) && <button className="boton" onClick={expediente}>Descargar expediente PDF</button>}
-          {usuario.rol === 'admin' && moto.estado === 'ENVIADAS_TRANSITO' && <>
-            <button className="boton principal" onClick={() => cambiar('MATRICULADA', '¿Confirma que la moto quedó matriculada?')}>Marcar como matriculada</button>
-            <button className="boton" onClick={() => cambiar('IMPRONTAS_TOMADAS', '')}>Registrar devolución</button>
-          </>}
+          <button className="boton" onClick={expediente}>Descargar expediente PDF</button>
         </div>
       )}
 

@@ -7,7 +7,7 @@ import type pg from 'pg';
 import { config } from '../config.js';
 import { q, tx } from '../db/pool.js';
 import { autenticar, ErrorHttp, permitir, type Usuario } from '../auth.js';
-import { bloqueada, estadoSegunImprontas, normalizar, TIPOS } from '../services/reglas.js';
+import { estadoSegunImprontas, normalizar, TIPOS } from '../services/reglas.js';
 import { revisarCalidad } from '../services/calidad.js';
 import { leerImpronta, type Lectura } from '../services/vision.js';
 import { guardar, leer } from '../services/storage.js';
@@ -49,9 +49,9 @@ async function recalcular(c: pg.PoolClient, moto: string, usuario: string) {
 
 motos.get('/', async (req, res) => {
   const a = alcance(req.usuario);
-  res.json(await q(`SELECT m.id,m.vin,m.marca,m.modelo,m.color,m.placa,m.estado,m.factura_numero,m.creado_en,
+  res.json(await q(`SELECT m.id,m.vin,m.marca,m.modelo,m.color,m.placa,m.estado,m.factura_numero,m.creado_en,o.nombre AS operario_nombre,
       (SELECT count(*)::int FROM improntas i WHERE i.motocicleta_id=m.id AND i.vigente AND i.calidad='APROBADA' AND NOT i.discrepancia) AS aprobadas
-    FROM motocicletas m WHERE ${a.sql} ORDER BY m.creado_en DESC LIMIT 500`, a.p));
+    FROM motocicletas m JOIN usuarios o ON o.id=m.operario_id WHERE ${a.sql} ORDER BY m.creado_en DESC LIMIT 500`, a.p));
 });
 
 /** Indicadores del MVP (solo admin). */
@@ -64,7 +64,7 @@ motos.get('/indicadores', permitir('admin'), async (req, res) => {
     tiempos AS (
       SELECT extract(epoch FROM max(i.tomada_en)-min(i.tomada_en))/60 AS minutos FROM improntas i
       JOIN motocicletas m ON m.id=i.motocicleta_id
-      WHERE m.concesionario_id=$1 AND NOT i.simulada AND m.estado IN ('VALIDADAS','ENVIADAS_TRANSITO','MATRICULADA')
+      WHERE m.concesionario_id=$1 AND NOT i.simulada AND m.estado='VALIDADAS'
       GROUP BY i.motocicleta_id)
     SELECT (SELECT count(*)::int FROM primeros) AS primeros_intentos,
       (SELECT avg((calidad='APROBADA' AND NOT discrepancia)::int)::float FROM primeros) AS aprobacion_primer_intento,
@@ -111,15 +111,17 @@ motos.post('/exportar.xlsx', permitir('admin', 'operario'), async (req, res) => 
     { key: 'mgarantia', width: 9 },
     { key: 'mpropietario', width: 9 },
     { key: 'manifiesto', width: 10 },
+    { key: 'fregistro', width: 17 },   // trazabilidad: cuándo y quién registró
+    { key: 'operario', width: 26 },
   ];
   // Encabezado del documento, como en el libro: título y fecha de elaboración.
-  hoja.mergeCells('A1:M1');
+  hoja.mergeCells('A1:O1');
   hoja.getCell('A1').value = 'REGISTRO DE MOTOCICLETAS — SUMOTO S.A.';
   hoja.getCell('A1').font = { bold: true, size: 13 };
-  hoja.mergeCells('A2:M2');
+  hoja.mergeCells('A2:O2');
   hoja.getCell('A2').value = `FECHA DE ELABORACIÓN: ${fechaExcel(new Date())}`;
   hoja.getCell('A2').font = { size: 10 };
-  const cabeceras = ['NO. CHASIS', 'TIPO DE MOTO', 'IMPRONTA CHASIS', 'VERIFICACIÓN MOTO FÍSICA', 'NO. FACTURA DE VTA', 'FECHA DE FACTURA', 'VERIFICACIÓN IMPRONTAS', 'ESPEJOS', 'LLAVES', 'BATERÍA', 'MANUAL GARANTÍA', 'MANUAL PROPIETARIO', 'MANIFIESTO'];
+  const cabeceras = ['NO. CHASIS', 'TIPO DE MOTO', 'IMPRONTA CHASIS', 'VERIFICACIÓN MOTO FÍSICA', 'NO. FACTURA DE VTA', 'FECHA DE FACTURA', 'VERIFICACIÓN IMPRONTAS', 'ESPEJOS', 'LLAVES', 'BATERÍA', 'MANUAL GARANTÍA', 'MANUAL PROPIETARIO', 'MANIFIESTO', 'FECHA DE REGISTRO', 'REGISTRADA POR'];
   const filaCab = hoja.getRow(3);
   cabeceras.forEach((c, i) => { filaCab.getCell(i + 1).value = c; });
   filaCab.height = 78;
@@ -127,7 +129,7 @@ motos.post('/exportar.xlsx', permitir('admin', 'operario'), async (req, res) => 
   filaCab.eachCell((celda, n) => {
     celda.font = { bold: true, size: 8 };
     celda.border = borde;
-    celda.alignment = n <= 3
+    celda.alignment = n <= 3 || n >= 14
       ? { horizontal: 'center', vertical: 'middle', wrapText: true }
       : { horizontal: 'center', vertical: 'bottom', textRotation: 90, wrapText: true };
   });
@@ -139,6 +141,7 @@ motos.post('/exportar.xlsx', permitir('admin', 'operario'), async (req, res) => 
       vfisica: '', factura: m.factura_numero ?? '', ffactura: '', vimpronta: '',
       espejos: '', llaves: '', bateria: '', mgarantia: '', mpropietario: '',
       manifiesto: m.manifiesto_numero ?? '',
+      fregistro: fechaExcel(m.creado_en), operario: m.operario_nombre ?? '',
     });
     fila.height = 30; // alto suficiente para pegar la cinta de la impronta al imprimir
     fila.eachCell((celda) => {
@@ -294,7 +297,6 @@ motos.post('/:id/improntas', permitir('admin', 'operario'), subir.fields([{ name
     if (previa[0].motocicleta_id !== m.id) throw new ErrorHttp(409, 'Identificador de captura repetido.');
     return void res.json(previa[0]); // reintento de la cola sin conexión
   }
-  if (bloqueada(m.estado)) throw new ErrorHttp(409, 'La moto ya fue enviada a tránsito; no admite nuevas capturas.');
 
   let foto: Buffer;
   try { foto = await aJpeg(macro.buffer); }
@@ -328,7 +330,6 @@ motos.post('/:id/improntas', permitir('admin', 'operario'), subir.fields([{ name
   const nueva = await tx(async (c) => {
     // Bloquea la moto para que dos capturas simultáneas no se pisen.
     const { rows: [actual] } = await c.query('SELECT estado FROM motocicletas WHERE id=$1 FOR UPDATE', [m.id]);
-    if (bloqueada(actual.estado)) throw new ErrorHttp(409, 'La moto ya fue enviada a tránsito.');
     const { rows: [vig] } = await c.query('SELECT id,calidad,discrepancia FROM improntas WHERE motocicleta_id=$1 AND tipo=$2 AND vigente', [m.id, d.tipo]);
     // Un intento rechazado o discrepante queda registrado, pero no reemplaza una impronta que ya estaba bien.
     const vigenteBuena = vig && vig.calidad === 'APROBADA' && !vig.discrepancia;
@@ -357,7 +358,6 @@ motos.post('/:id/improntas', permitir('admin', 'operario'), subir.fields([{ name
 motos.post('/:id/improntas/:impronta/resolver', permitir('admin'), async (req, res) => {
   const m = await motoVisible(req.usuario, req.params.id as string);
   const { motivo } = z.object({ motivo: z.string().trim().min(10) }).parse(req.body);
-  if (bloqueada(m.estado)) throw new ErrorHttp(409, 'La moto ya fue enviada a tránsito.');
   await tx(async (c) => {
     const r = await c.query(`UPDATE improntas SET discrepancia=false, requiere_retoma=false
       WHERE id=$1 AND motocicleta_id=$2 AND vigente AND discrepancia AND calidad='APROBADA' RETURNING tipo,numero_extraido,numero_esperado`,
@@ -366,21 +366,6 @@ motos.post('/:id/improntas/:impronta/resolver', permitir('admin'), async (req, r
     const i = r.rows[0];
     await historial(c, m.id, req.usuario.id, 'DISCREPANCIA_RESUELTA', `${i.tipo}: leído ${i.numero_extraido}, factura ${i.numero_esperado}. ${motivo}`, req.params.impronta as string);
     await recalcular(c, m.id, req.usuario.id);
-  });
-  res.status(204).end();
-});
-
-/** Avance manual del flujo. No hay integración con RUNT: estos estados los declara la persona. */
-motos.post('/:id/estado', permitir('admin', 'operario'), async (req, res) => {
-  const m = await motoVisible(req.usuario, req.params.id as string);
-  const d = z.object({ estado: z.enum(['ENVIADAS_TRANSITO', 'MATRICULADA', 'IMPRONTAS_TOMADAS']), motivo: z.string().trim().optional() }).parse(req.body);
-  const desde = { ENVIADAS_TRANSITO: 'VALIDADAS', MATRICULADA: 'ENVIADAS_TRANSITO', IMPRONTAS_TOMADAS: 'ENVIADAS_TRANSITO' }[d.estado];
-  if (d.estado !== 'ENVIADAS_TRANSITO' && req.usuario.rol !== 'admin') throw new ErrorHttp(403, 'Solo un administrador puede hacer este cambio.');
-  if (d.estado === 'IMPRONTAS_TOMADAS' && (d.motivo?.length ?? 0) < 10) throw new ErrorHttp(400, 'Indique el motivo de la devolución (mínimo 10 caracteres).');
-  await tx(async (c) => {
-    const r = await c.query('UPDATE motocicletas SET estado=$1 WHERE id=$2 AND estado=$3', [d.estado, m.id, desde]);
-    if (!r.rowCount) throw new ErrorHttp(409, `La moto debe estar en ${desde} para este cambio.`);
-    await historial(c, m.id, req.usuario.id, d.estado === 'IMPRONTAS_TOMADAS' ? 'DEVUELTA_POR_TRANSITO' : `ESTADO_${d.estado}`, d.motivo);
   });
   res.status(204).end();
 });
@@ -398,7 +383,7 @@ motos.get('/:id/improntas/:impronta/:cual', async (req, res) => {
 
 motos.get('/:id/expediente.pdf', permitir('admin', 'operario'), async (req, res) => {
   const m = await motoVisible(req.usuario, req.params.id as string);
-  if (!['VALIDADAS', 'ENVIADAS_TRANSITO', 'MATRICULADA'].includes(m.estado)) throw new ErrorHttp(409, 'El expediente se genera cuando las improntas están validadas.');
+  if (m.estado !== 'VALIDADAS') throw new ErrorHttp(409, 'El expediente se genera cuando las improntas están validadas.');
   const improntas = await q(`SELECT i.*, u.nombre AS tomada_por FROM improntas i JOIN usuarios u ON u.id=i.usuario_id
     WHERE motocicleta_id=$1 AND vigente ORDER BY tipo`, [m.id]);
   await q("INSERT INTO improntas_historial (motocicleta_id,usuario_id,accion) VALUES ($1,$2,'EXPEDIENTE_DESCARGADO')", [m.id, req.usuario.id]);

@@ -75,10 +75,9 @@ legend { float: left; width: 100%; grid-column: 1 / -1; font-weight: 700; color:
 
 .estado { display: inline-block; padding: .2rem .55rem; border: 2px solid currentColor; border-radius: 3px; font: 500 .85rem 'Roboto Condensed'; color: var(--suave); }
 .estado.IMPRONTAS_TOMADAS { color: var(--ambar); }
-.estado.VALIDADAS, .estado.MATRICULADA { color: var(--ok); }
-.estado.ENVIADAS_TRANSITO { color: var(--azul); }
+.estado.VALIDADAS { color: var(--ok); }
 
-.progreso { list-style: none; display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; padding: 0; margin: 0 0 1.5rem; }
+.progreso { list-style: none; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 0; margin: 0 0 1.5rem; }
 .progreso li { border-top: 6px solid var(--gris); padding-top: .35rem; font: 500 .75rem 'Roboto Condensed'; color: var(--suave); overflow-wrap: anywhere; }
 .progreso li.hecho { border-color: var(--azul); color: var(--navy); }
 

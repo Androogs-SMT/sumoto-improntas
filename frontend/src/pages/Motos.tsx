@@ -12,6 +12,8 @@ export function Motos() {
   const [error, setError] = useState('');
   const [busca, setBusca] = useState('');
   const [estado, setEstado] = useState('');
+  const [desde, setDesde] = useState('');
+  const [hasta, setHasta] = useState('');
   const [elegidas, setElegidas] = useState<Set<string>>(new Set());
   const [porModelo, setPorModelo] = useState(false);
   const alternar = (id: string) => setElegidas((e) => {
@@ -35,7 +37,13 @@ export function Motos() {
   };
 
   const texto = busca.toLowerCase();
-  const lista = motos?.filter((m) => (!estado || m.estado === estado) && `${m.vin} ${m.placa ?? ''} ${m.factura_numero ?? ''} ${m.modelo ?? ''}`.toLowerCase().includes(texto));
+  // 'en-CA' da aaaa-mm-dd en la zona horaria del aparato, así el filtro no se corre un día por el UTC de la base.
+  const dia = (iso: string) => new Date(iso).toLocaleDateString('en-CA');
+  const lista = motos?.filter((m) =>
+    (!estado || m.estado === estado)
+    && (!desde || dia(m.creado_en) >= desde)
+    && (!hasta || dia(m.creado_en) <= hasta)
+    && `${m.vin} ${m.placa ?? ''} ${m.factura_numero ?? ''} ${m.modelo ?? ''}`.toLowerCase().includes(texto));
 
   // Vista por modelo: cada moto en el área del modelo que se le asignó al registrarla.
   // La misma palabra con distinta capitalización ("Gixxer"/"gixxer") es un solo grupo; las sin modelo van al final.
@@ -62,7 +70,7 @@ export function Motos() {
         </label>
       )}
       <Link to={`/motos/${m.id}`}>
-        <div><strong>{[m.marca, m.modelo].filter(Boolean).join(' ') || m.vin}</strong><span>{[m.color, m.factura_numero && `factura ${m.factura_numero}`].filter(Boolean).join(', ')}</span></div>
+        <div><strong>{[m.marca, m.modelo].filter(Boolean).join(' ') || m.vin}</strong><span>{[m.color, m.factura_numero && `factura ${m.factura_numero}`].filter(Boolean).join(', ')}</span><span className="quien">{new Date(m.creado_en).toLocaleDateString('es-CO', { dateStyle: 'short' })}{m.operario_nombre ? ` · ${m.operario_nombre}` : ''}</span></div>
         <Grabado valor={m.vin} />
         <div className="lista-estado"><Estado e={m.estado} /><span>{m.aprobadas} de 2 aprobadas</span></div>
       </Link>
@@ -92,6 +100,8 @@ export function Motos() {
         <div className="filtros">
           <label>Buscar<input type="search" placeholder="VIN, placa, factura o modelo" value={busca} onChange={(e) => setBusca(e.target.value)} /></label>
           <label>Estado<select value={estado} onChange={(e) => setEstado(e.target.value)}><option value="">Todos</option>{Object.entries(ESTADOS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+          <label>Desde<input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} /></label>
+          <label>Hasta<input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} /></label>
           <label className="agrupar"><input type="checkbox" checked={porModelo} onChange={(e) => setPorModelo(e.target.checked)} /> Agrupar por modelo</label>
         </div>
       )}

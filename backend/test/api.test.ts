@@ -173,14 +173,34 @@ test('cliente: sin historial ni intentos; fotos protegidas', async () => {
   assert.equal((await request(app).get(foto)).status, 401);
 });
 
-test('expediente, envío a tránsito y bloqueo de retomas', async () => {
+test('expediente descargable cuando la moto está validada', async () => {
   const pdf = await api('op1').get(`/api/motos/${moto}/expediente.pdf`);
   assert.equal(pdf.status, 200);
   assert.equal(pdf.headers['content-type'], 'application/pdf');
-  assert.equal((await api('op1').post(`/api/motos/${moto}/estado`).send({ estado: 'ENVIADAS_TRANSITO' })).status, 204);
-  assert.equal((await capturar('op1', 'CHASIS')).status, 409);
-  assert.equal((await api('op1').post(`/api/motos/${moto}/estado`).send({ estado: 'MATRICULADA' })).status, 403);
-  assert.equal((await api('admin').post(`/api/motos/${moto}/estado`).send({ estado: 'MATRICULADA' })).status, 204);
+});
+
+test('el flujo no tiene trámite de tránsito: no existe el cambio de estado manual', async () => {
+  assert.equal((await api('op1').post(`/api/motos/${moto}/estado`).send({ estado: 'ENVIADAS_TRANSITO' })).status, 404);
+  assert.equal((await api('admin').post(`/api/motos/${moto}/estado`).send({ estado: 'MATRICULADA' })).status, 404);
+});
+
+test('las capturas nunca se bloquean: la retoma de una moto validada se acepta', async () => {
+  // Moto sacrificable: la retoma aprobada le actualiza el número y no debe afectar a las demás pruebas.
+  const r = await registrar('op1', { extra: { vin: 'RETOMAVIN12345678', numero_chasis: 'CHRET001XYZ' } });
+  assert.equal(r.status, 201, r.text);
+  const validada = (await api('op1').get(`/api/motos/${r.body.id}`)).body;
+  assert.equal(validada.estado, 'VALIDADAS');
+  const re = await api('op1').post(`/api/motos/${r.body.id}/improntas`).field('tipo', 'CHASIS').field('captura_id', randomUUID()).attach('foto', nitida, 'a.jpg');
+  assert.equal(re.status, 201);
+});
+
+test('el listado dice quién registró cada moto y cuándo', async () => {
+  const lista = (await api('admin').get('/api/motos')).body;
+  assert.ok(lista.length > 0);
+  for (const m of lista) {
+    assert.ok(m.operario_nombre, 'falta operario_nombre');
+    assert.ok(m.creado_en, 'falta creado_en');
+  }
 });
 
 test('operario no puede crear administradores', async () => {
@@ -262,6 +282,8 @@ test('exportar inventario a Excel: contenido, selección de motos y permisos', a
   assert.equal(hoja.getRow(3).getCell(2).value, 'TIPO DE MOTO');
   assert.equal(hoja.getRow(3).getCell(3).value, 'IMPRONTA CHASIS');
   assert.equal(hoja.getRow(3).getCell(13).value, 'MANIFIESTO');
+  assert.equal(hoja.getRow(3).getCell(14).value, 'FECHA DE REGISTRO');
+  assert.equal(hoja.getRow(3).getCell(15).value, 'REGISTRADA POR');
   const filas = hoja.rowCount - 3; // fila 1-2 encabezado del documento, fila 3 cabeceras
   assert.ok(filas >= 4, `op1 debía ver sus motos, hay ${filas}`); // las registradas en las pruebas anteriores
   // los chasis registrados aparecen en la primera columna y la factura en la quinta

@@ -3,7 +3,6 @@ import { api } from '../lib/api';
 
 export const ESTADOS: Record<string, string> = {
   RECIBIDA: 'Recibida', IMPRONTAS_TOMADAS: 'Improntas tomadas', VALIDADAS: 'Validadas',
-  ENVIADAS_TRANSITO: 'Enviada a tránsito', MATRICULADA: 'Matriculada',
 };
 
 export const Estado = ({ e }: { e: string }) => <span className={`estado ${e}`}>{ESTADOS[e] ?? e}</span>;
