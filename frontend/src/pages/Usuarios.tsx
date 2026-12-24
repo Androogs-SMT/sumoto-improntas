@@ -1,7 +1,16 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 import { api, sesion } from '../lib/api';
+import { reordenarNombre } from '../components/Comunes';
 
 interface Fila { id: string; nombre: string; email: string; rol: string; activo: boolean; marcas: string[] }
+
+// Nombre visible del rol: el operario es el asesor del patio y el admin con marcas es el jefe comercial.
+const nombreRol = (f: Fila) =>
+  f.rol === 'operario' ? 'Asesor' : f.rol === 'admin' ? (f.marcas?.length ? 'Jefe comercial' : 'Administrador') : 'Cliente';
+
+// ¿La ficha muestra línea de marcas? Asesores y jefes sí; clientes y administradores maestros no.
+const conMarcas = (f: Fila) => f.rol === 'operario' || (f.rol === 'admin' && !!f.marcas?.length);
+const marcasTexto = (f: Fila) => (f.marcas?.length ? f.marcas.join(', ') : 'todas');
 
 // Las marcas que el concesionario trabaja: de aquí salen las que se asignan a cada asesor.
 const CATALOGO = ['Suzuki', 'Hero', 'Bajaj', 'AKT', 'Honda', 'Auteco', 'TVS', 'Zontes', 'Ceronte', 'Victory', 'Kymco', 'Fratelli'];
@@ -37,11 +46,13 @@ export function Usuarios() {
   async function crear(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = e.currentTarget;
-    const datos = { ...Object.fromEntries(new FormData(form)), marcas: rolNuevo === 'operario' ? [...marcasNuevo] : [] };
+    const fd = Object.fromEntries(new FormData(form)) as Record<string, string>;
+    // La clave de todos es su cédula: no hay contraseñas temporales que entregar.
+    const datos = { nombre: fd.nombre, email: fd.email, password: fd.cedula, rol: fd.rol, marcas: fd.rol === 'cliente' ? [] : [...marcasNuevo] };
     try {
       await api.enviar('POST', '/usuarios', datos);
       form.reset(); setRolNuevo('cliente'); setMarcasNuevo(new Set());
-      setMsg({ ok: true, texto: 'Usuario creado. Entregue la contraseña temporal por un canal seguro.' });
+      setMsg({ ok: true, texto: 'Usuario creado. Su clave es su cédula.' });
       cargar();
     } catch (x) { setMsg({ ok: false, texto: (x as Error).message }); }
   }
@@ -57,17 +68,17 @@ export function Usuarios() {
 
   return (
     <>
-      <h1>{usuario.rol === 'admin' ? 'Usuarios' : 'Clientes'}</h1>
-      {(maestro || usuario.rol === 'operario') && (
+      <h1>Usuarios</h1>
+      {maestro && (
       <form className="formulario" onSubmit={crear}>
         <fieldset><legend>Crear cuenta</legend>
           <label>Nombre completo<input name="nombre" required minLength={3} /></label>
           <label>Correo<input name="email" type="email" required /></label>
-          <label>Contraseña temporal (10 o más caracteres)<input name="password" type="password" required minLength={10} autoComplete="new-password" /></label>
-          <label>Rol<select name="rol" value={rolNuevo} onChange={(e) => setRolNuevo(e.target.value)}><option value="cliente">Cliente</option>{maestro && <><option value="operario">Operario</option><option value="admin">Administrador</option></>}</select></label>
-          {rolNuevo === 'operario' && (
+          <label>Cédula (será su clave)<input name="cedula" required minLength={6} inputMode="numeric" autoComplete="off" /></label>
+          <label>Rol<select name="rol" value={rolNuevo} onChange={(e) => setRolNuevo(e.target.value)}><option value="cliente">Cliente</option><option value="operario">Asesor</option><option value="admin">Jefe comercial</option></select></label>
+          {rolNuevo !== 'cliente' && (
             <div className="campo-marcas">
-              <span>Marcas que puede registrar (si no elige ninguna, podrá registrar todas)</span>
+              <span>{rolNuevo === 'operario' ? 'Marcas que puede registrar (si no elige ninguna, podrá registrar todas)' : 'Marcas de su jefatura (si no elige ninguna, verá todo)'}</span>
               <Chips elegidas={marcasNuevo} alternar={alternarEn(setMarcasNuevo)} />
             </div>
           )}
@@ -77,11 +88,11 @@ export function Usuarios() {
       </form>
       )}
       <ul className="lista usuarios">
-        {filas.filter((f) => maestro || usuario.rol !== 'admin' || f.rol !== 'cliente').map((f) => (
-          <li key={f.id}><div><strong>{f.nombre}</strong><span>{f.email}, {f.rol}{f.activo ? '' : ', inactivo'}{f.rol === 'operario' ? ` — marcas: ${f.marcas?.length ? f.marcas.join(', ') : 'todas'}` : ''}</span></div>
+        {filas.filter((f) => maestro || f.rol !== 'cliente').map((f) => (
+          <li key={f.id}><div><strong>{reordenarNombre(f.nombre)}</strong><span><strong>Usuario:</strong> {nombreRol(f)}{f.activo ? '' : ' · inactivo'}{conMarcas(f) && <><br /><strong>Marcas:</strong> {marcasTexto(f)}</>}</span></div>
             {maestro && (
               <div className="acciones-fila">
-                {f.rol === 'operario' && (
+                {(f.rol === 'operario' || (f.rol === 'admin' && !!f.marcas?.length)) && (
                   <button className="boton" onClick={() => { setEditando(editando === f.id ? null : f.id); setMarcasEdicion(new Set(f.marcas ?? [])); }}>
                     {editando === f.id ? 'Cerrar' : 'Editar marcas'}
                   </button>

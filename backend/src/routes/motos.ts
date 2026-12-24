@@ -49,7 +49,8 @@ const historial = (c: pg.PoolClient, moto: string, usuario: string, accion: stri
 async function recalcular(c: pg.PoolClient, moto: string, usuario: string) {
   const { rows } = await c.query('SELECT tipo,calidad,discrepancia FROM improntas WHERE motocicleta_id=$1 AND vigente', [moto]);
   const nuevo = estadoSegunImprontas(rows);
-  const r = await c.query('UPDATE motocicletas SET estado=$1 WHERE id=$2 AND estado<>$1', [nuevo, moto]);
+  // VALIDADAS es manual (la confirma el jefe en el cotejo): el recálculo nunca la sube ni la baja.
+  const r = await c.query(`UPDATE motocicletas SET estado=$1 WHERE id=$2 AND estado<>$1 AND estado<>'VALIDADAS'`, [nuevo, moto]);
   if (r.rowCount) await historial(c, moto, usuario, `ESTADO_${nuevo}`);
 }
 
@@ -204,6 +205,21 @@ motos.post('/lectura', permitir('admin', 'operario'), limiteLectura, subir.field
   if (local.problemas.length) return void res.json({ numero: '', legible: false, confianza: 0, problemas: local.problemas });
   const lectura = await leerImpronta(foto, d.tipo, null);
   res.json({ numero: normalizar(lectura.numero), legible: lectura.legible, confianza: lectura.confianza, problemas: [] });
+});
+
+/** El jefe comercial verifica las motos recibidas en el cotejo y las marca validadas.
+ *  Solo pasan las que están en RECIBIDA: una PENDIENTE tiene la foto rechazada y primero hay que retomar. */
+motos.post('/validar', permitir('admin'), async (req, res) => {
+  const { ids } = z.object({ ids: z.array(z.string().uuid()).min(1).max(500) }).parse(req.body);
+  const a = alcance(req.usuario, 2);
+  const validadas = await tx(async (c) => {
+    const { rows } = await c.query(
+      `UPDATE motocicletas m SET estado='VALIDADAS' WHERE m.id=ANY($1::uuid[]) AND m.estado='RECIBIDA' AND ${a.sql} RETURNING m.id`,
+      [[...new Set(ids)], ...a.p]);
+    for (const m of rows) await historial(c, m.id, req.usuario.id, 'VALIDADA', 'Verificada por el jefe en el cotejo de inventario');
+    return rows.length;
+  });
+  res.json({ validadas });
 });
 
 /** Cotejo de inventario: se suben uno o más Excel (.xlsx) con chasis y el sistema cruza contra lo registrado.

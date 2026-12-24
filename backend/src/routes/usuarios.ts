@@ -47,7 +47,7 @@ const maestro = (u: { rol: string; marcas?: string[] | null }) => u.rol === 'adm
 
 usuarios.post('/', permitir('admin', 'operario'), async (req, res) => {
   const d = z.object({
-    nombre: z.string().trim().min(3), email: z.string().email(), password: z.string().min(10),
+    nombre: z.string().trim().min(3), email: z.string().email(), password: z.string().min(6),
     rol: z.enum(['admin', 'operario', 'cliente']), marcas: z.array(z.string().trim().min(1)).max(30).default([]),
   }).parse(req.body);
   if (d.rol !== 'cliente' && !maestro(req.usuario)) throw new ErrorHttp(403, 'Solo el administrador maestro puede crear operarios y administradores.');

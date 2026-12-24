@@ -32,6 +32,7 @@
 | Flujo sin motor | Tras la foto del chasis, el botón azul principal es "Usarla y omitir el motor"; fotografiar el motor queda como segunda opción | El patio registra casi siempre solo el chasis: el camino rápido es el primero |
 
 | Sin trámite de tránsito | El flujo termina en Validadas; no hay estados de envío ni matrícula | El trámite ante el organismo es externo al sistema |
+| Estados de la moto | RECIBIDA: recién registrada con el chasis cargado, espera verificación. PENDIENTE: la foto vigente fue rechazada (borrosa, ilegible) y hay que repetir la captura. VALIDADAS: el jefe comercial la verificó físicamente y la marcó en Cotejar inventario — ya no es automática | La aprobación la da una persona que vio la moto, no solo el control de calidad de la foto; el expediente PDF solo se genera en Validadas |
 | Rol asesor | No incluido | La tabla de roles define admin, operario y cliente |
 
 ## Marca

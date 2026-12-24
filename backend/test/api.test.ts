@@ -63,12 +63,13 @@ after(() => pool.end());
 test('reglas puras', () => {
   assert.equal(normalizar(' ab-12 o0 '), 'AB12O0');
   const ok = (tipo: any) => ({ tipo, calidad: 'APROBADA' as const, discrepancia: false });
-  // solo el chasis es obligatorio: con él aprobado basta para validar, haya motor o no
+  // solo el chasis manda: aprobado queda RECIBIDA (espera al jefe); rechazado o con discrepancia queda PENDIENTE
   assert.equal(estadoSegunImprontas([]), 'RECIBIDA');
-  assert.equal(estadoSegunImprontas([ok('CHASIS')]), 'VALIDADAS');
-  assert.equal(estadoSegunImprontas([ok('CHASIS'), ok('MOTOR')]), 'VALIDADAS');
-  assert.equal(estadoSegunImprontas([{ ...ok('CHASIS'), calidad: 'RECHAZADA' as const }]), 'IMPRONTAS_TOMADAS');
-  assert.equal(estadoSegunImprontas([ok('MOTOR')]), 'RECIBIDA'); // el motor solo no valida nada
+  assert.equal(estadoSegunImprontas([ok('CHASIS')]), 'RECIBIDA');
+  assert.equal(estadoSegunImprontas([ok('CHASIS'), ok('MOTOR')]), 'RECIBIDA');
+  assert.equal(estadoSegunImprontas([{ ...ok('CHASIS'), calidad: 'RECHAZADA' as const }]), 'PENDIENTE');
+  assert.equal(estadoSegunImprontas([{ ...ok('CHASIS'), discrepancia: true }]), 'PENDIENTE');
+  assert.equal(estadoSegunImprontas([ok('MOTOR')]), 'RECIBIDA'); // el motor solo no cambia nada
   // el extractor del OCR une fragmentos separados por espacios y prefiere mezcla de letras y dígitos
   assert.equal(mejorNumero('7 ZZ CAEN 0 4 4\nSENS N'), '7ZZCAEN044');
   assert.equal(mejorNumero('ruido sin nada util'), '');
@@ -80,7 +81,7 @@ test('el operario registra una moto con fotos y queda validada; los demás no la
   moto = r.body.id;
   const m = (await api('op1').get(`/api/motos/${moto}`)).body;
   assert.equal(m.numero_chasis, 'CH123456'); // queda lo que el asesor confirmó, no lo del OCR
-  assert.equal(m.estado, 'VALIDADAS'); // las dos fotos pasaron el control de calidad
+  assert.equal(m.estado, 'RECIBIDA'); // las fotos pasaron; ahora espera la verificación del jefe
   assert.equal(m.improntas.length, 2);
   assert.equal(m.improntas.every((i: any) => i.vigente && i.calidad === 'APROBADA' && !i.tiene_contexto), true);
   assert.equal((await api('op2').get(`/api/motos/${moto}`)).status, 404);
@@ -111,7 +112,7 @@ test('registro sin foto del motor: queda validada solo con el chasis', async () 
   const r = await registrar('op1', { motor: null, extra: { vin: 'TESTVN12345678905', factura_numero: 'F-5', numero_motor: '', captura_motor: '' } });
   assert.equal(r.status, 201, r.text);
   const m = (await api('op1').get(`/api/motos/${r.body.id}`)).body;
-  assert.equal(m.estado, 'VALIDADAS'); // el chasis aprobado basta
+  assert.equal(m.estado, 'RECIBIDA'); // el chasis aprobado basta; falta la validación del jefe
   assert.equal(m.improntas.length, 1);
   assert.equal(m.improntas[0].tipo, 'CHASIS');
   assert.equal(m.numero_motor, null);
@@ -119,7 +120,7 @@ test('registro sin foto del motor: queda validada solo con el chasis', async () 
   const cap = await api('op1').post(`/api/motos/${r.body.id}/improntas`).field('tipo', 'MOTOR').field('captura_id', randomUUID()).attach('foto', nitida, 'a.jpg');
   assert.equal(cap.status, 201, cap.text);
   const despues = (await api('op1').get(`/api/motos/${r.body.id}`)).body;
-  assert.equal(despues.estado, 'VALIDADAS');
+  assert.equal(despues.estado, 'RECIBIDA');
   assert.equal(despues.numero_motor, 'DEMOCHASIS12345'); // la retoma define el número (lectura simulada)
 });
 
@@ -128,14 +129,14 @@ test('foto borrosa en el registro: impronta rechazada y retoma necesaria', async
   assert.equal(r.status, 201, r.text);
   const m2 = r.body.id;
   const m = (await api('op1').get(`/api/motos/${m2}`)).body;
-  assert.equal(m.estado, 'IMPRONTAS_TOMADAS');
+  assert.equal(m.estado, 'PENDIENTE');
   const chasis = m.improntas.find((i: any) => i.tipo === 'CHASIS');
   assert.equal(chasis.calidad, 'RECHAZADA');
   // La retoma con buena foto actualiza el número registrado con la lectura (simulada en pruebas).
   const cap = await api('op1').post(`/api/motos/${m2}/improntas`).field('tipo', 'CHASIS').field('captura_id', randomUUID()).attach('foto', nitida, 'a.jpg');
   assert.equal(cap.status, 201, cap.text);
   const despues = (await api('op1').get(`/api/motos/${m2}`)).body;
-  assert.equal(despues.estado, 'VALIDADAS');
+  assert.equal(despues.estado, 'RECIBIDA'); // la retoma aprobada la devuelve a espera del jefe
   assert.equal(despues.numero_chasis, 'DEMOCHASIS12345');
 });
 
@@ -159,7 +160,7 @@ test('retoma del motor: el reintento no duplica y actualiza el número', async (
 
 test('un intento borroso no reemplaza una impronta aprobada', async () => {
   await capturar('op1', 'CHASIS', borrosa);
-  assert.equal((await api('op1').get(`/api/motos/${moto}`)).body.estado, 'VALIDADAS');
+  assert.equal((await api('op1').get(`/api/motos/${moto}`)).body.estado, 'RECIBIDA');
   assert.equal((await api('op1').get(`/api/motos/${moto}`)).body.numero_chasis, 'CH123456');
 });
 
@@ -173,7 +174,27 @@ test('cliente: sin historial ni intentos; fotos protegidas', async () => {
   assert.equal((await request(app).get(foto)).status, 401);
 });
 
+test('validación del jefe en el cotejo: solo admin y solo motos recibidas', async () => {
+  const r = await registrar('op1', { extra: { vin: 'VALIDARVIN123456', numero_chasis: 'CHVAL001AAA', marca: 'Bajaj' } });
+  assert.equal(r.status, 201, r.text);
+  const id = r.body.id;
+  assert.equal((await api('op1').post('/api/motos/validar').send({ ids: [id] })).status, 403);
+  const v = await api('admin').post('/api/motos/validar').send({ ids: [id] });
+  assert.equal(v.status, 200, v.text);
+  assert.equal(v.body.validadas, 1);
+  assert.equal((await api('op1').get(`/api/motos/${id}`)).body.estado, 'VALIDADAS');
+  // Ya validada no se vuelve a contar; una PENDIENTE no se puede validar sin retomar.
+  assert.equal((await api('admin').post('/api/motos/validar').send({ ids: [id] })).body.validadas, 0);
+  const pend = await registrar('op1', { chasis: borrosa, extra: { vin: 'PENDIENTEVIN1234', numero_chasis: 'CHPEND001AA', marca: 'Bajaj' } });
+  assert.equal(pend.status, 201, pend.text);
+  assert.equal((await api('admin').post('/api/motos/validar').send({ ids: [pend.body.id] })).body.validadas, 0);
+});
+
 test('expediente descargable cuando la moto está validada', async () => {
+  // Sin la verificación del jefe no hay expediente.
+  assert.equal((await api('op1').get(`/api/motos/${moto}/expediente.pdf`)).status, 409);
+  const v = await api('admin').post('/api/motos/validar').send({ ids: [moto] });
+  assert.equal(v.body.validadas, 1);
   const pdf = await api('op1').get(`/api/motos/${moto}/expediente.pdf`);
   assert.equal(pdf.status, 200);
   assert.equal(pdf.headers['content-type'], 'application/pdf');
@@ -189,7 +210,7 @@ test('las capturas nunca se bloquean: la retoma de una moto validada se acepta',
   const r = await registrar('op1', { extra: { vin: 'RETOMAVIN12345678', numero_chasis: 'CHRET001XYZ' } });
   assert.equal(r.status, 201, r.text);
   const validada = (await api('op1').get(`/api/motos/${r.body.id}`)).body;
-  assert.equal(validada.estado, 'VALIDADAS');
+  assert.equal(validada.estado, 'RECIBIDA');
   const re = await api('op1').post(`/api/motos/${r.body.id}/improntas`).field('tipo', 'CHASIS').field('captura_id', randomUUID()).attach('foto', nitida, 'a.jpg');
   assert.equal(re.status, 201);
 });
@@ -254,6 +275,11 @@ test('jefe comercial: ve lo de los asesores de sus marcas, no lo demás; no gest
   const delAdmin = await registrar('admin', { extra: { vin: 'HEROADMIN12345678', numero_chasis: 'CHHEROADM01', marca: 'Hero' } });
   assert.equal(delAdmin.status, 201, delAdmin.text);
   assert.equal((await api('jefehero').get(`/api/motos/${delAdmin.body.id}`)).status, 200, 'el jefe Hero ve cualquier Hero, la haya radicado quien sea');
+  // El jefe valida en el cotejo solo las motos de sus marcas: la Hero sí, la Fratelli no.
+  const valJefe = await api('jefehero').post('/api/motos/validar').send({ ids: [r.body.id, frat.body.id] });
+  assert.equal(valJefe.status, 200, valJefe.text);
+  assert.equal(valJefe.body.validadas, 1, 'solo la Hero está en su alcance');
+  assert.equal((await api('jefehero').get(`/api/motos/${r.body.id}`)).body.estado, 'VALIDADAS');
   // El listado de usuarios del jefe solo incluye la gente de sus marcas: ni administradores ni asesores ajenos.
   const listaUsuarios = await api('jefehero').get('/api/usuarios');
   assert.equal(listaUsuarios.status, 200);
@@ -320,8 +346,10 @@ test('registro mínimo: solo foto y número de chasis; el VIN se copia del chasi
   assert.equal(m.vin, 'CHMIN001XYZ'); // sin VIN digitado: se copia el chasis
   assert.equal(m.marca, null);
   assert.equal(m.factura_numero, null);
-  assert.equal(m.estado, 'VALIDADAS');
-  // el expediente se genera igual con los campos vacíos
+  assert.equal(m.estado, 'RECIBIDA');
+  // sin la validación del jefe no hay expediente; con ella se genera igual con los campos vacíos
+  assert.equal((await api('op1').get(`/api/motos/${r.body.id}/expediente.pdf`)).status, 409);
+  await api('admin').post('/api/motos/validar').send({ ids: [r.body.id] });
   assert.equal((await api('op1').get(`/api/motos/${r.body.id}/expediente.pdf`)).status, 200);
   // y repetir ese chasis choca por el VIN derivado
   const repetido = await api('op1').post('/api/motos')

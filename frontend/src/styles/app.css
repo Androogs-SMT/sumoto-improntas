@@ -1,4 +1,4 @@
-/* Identidad SUMOTO (Manual de Marca): azules corporativos, gris 20 % y tipografía Roboto. */
+/* Identidad SUMOTO (Manual de Marca): azules corporativos, gris 20 % y tipografía Montserrat. */
 :root {
   --navy: #19255b;
   --azul: #0052a1;
@@ -11,7 +11,7 @@
   --mal: #a8121f;
   --ambar: #8a5200;
   color-scheme: light;
-  font-family: Roboto, system-ui, sans-serif;
+  font-family: Montserrat, system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--fondo); color: var(--texto); line-height: 1.45; }
@@ -30,7 +30,7 @@ img { max-width: 100%; }
 .barra { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem; padding: max(.8rem, env(safe-area-inset-top)) 1.25rem .8rem; }
 .barra img { width: 150px; }
 .barra nav { display: flex; gap: .25rem; flex-wrap: wrap; margin-right: 6rem; }
-.barra a, .barra button { color: var(--blanco); background: none; border: 0; border-bottom: 3px solid transparent; font: 500 .95rem Roboto; padding: .5rem .6rem; text-decoration: none; cursor: pointer; }
+.barra a, .barra button { color: var(--blanco); background: none; border: 0; border-bottom: 3px solid transparent; font: 500 .95rem Montserrat; padding: .5rem .6rem; text-decoration: none; cursor: pointer; }
 .barra a.active { border-color: var(--blanco); }
 .banda { margin: 0; background: #ffe8b3; color: #573500; padding: .5rem 1.25rem; text-align: center; font-weight: 500; }
 .contenido { max-width: 860px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
@@ -38,16 +38,23 @@ img { max-width: 100%; }
 .titulo { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; }
 .titulo p { margin: .25rem 0 0; color: var(--suave); }
 
-.boton { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 1.1rem; border: 2px solid var(--navy); border-radius: 4px; background: var(--blanco); color: var(--navy); font: 700 .95rem Roboto; cursor: pointer; text-decoration: none; }
+.boton { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 1.1rem; border: 2px solid var(--navy); border-radius: 4px; background: var(--blanco); color: var(--navy); font: 700 .95rem Montserrat; cursor: pointer; text-decoration: none; }
 .boton.principal { background: var(--azul); border-color: var(--azul); color: var(--blanco); }
 .boton.principal:hover { background: var(--navy); border-color: var(--navy); }
+.boton-otra { gap: .5rem; font-size: 1.05rem; min-height: 54px; padding: 0 1.4rem; }
+
+/* Login: ver/ocultar contraseña */
+.campo-clave { position: relative; display: flex; }
+.campo-clave input { flex: 1; padding-right: 2.8rem; }
+.ojo { position: absolute; right: .4rem; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border: 0; background: transparent; color: var(--suave); cursor: pointer; }
+.ojo:hover { color: var(--azul); }
 .boton.claro { background: transparent; border-color: var(--blanco); color: var(--blanco); }
 .boton:disabled { opacity: .55; cursor: wait; }
 .enlace { background: none; border: 0; padding: 0; color: var(--azul); text-decoration: underline; font: inherit; cursor: pointer; }
-.acciones { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1rem; }
+.acciones { display: flex; flex-wrap: wrap; gap: .6rem; margin: 1rem 0; }
 
 label { display: grid; gap: .3rem; font-weight: 500; font-size: .92rem; }
-input, select { width: 100%; min-height: 46px; padding: 0 .7rem; font: 400 1rem Roboto; color: var(--texto); background: var(--blanco); border: 1px solid #9aa0ae; border-radius: 4px; }
+input, select { width: 100%; min-height: 46px; padding: 0 .7rem; font: 400 1rem Montserrat; color: var(--texto); background: var(--blanco); border: 1px solid #9aa0ae; border-radius: 4px; }
 input.mayus { text-transform: uppercase; }
 .formulario { display: grid; gap: 1rem; margin-bottom: 1.5rem; }
 fieldset { border: 0; border-top: 4px solid var(--navy); background: var(--blanco); margin: 0; padding: 1rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; }
@@ -73,17 +80,17 @@ legend { float: left; width: 100%; grid-column: 1 / -1; font-weight: 700; color:
 .lista div span { color: var(--suave); font-size: .85rem; }
 .lista-estado { justify-items: end; }
 
-.estado { display: inline-block; padding: .2rem .55rem; border: 2px solid currentColor; border-radius: 3px; font: 500 .85rem 'Roboto Condensed'; color: var(--suave); }
-.estado.IMPRONTAS_TOMADAS { color: var(--ambar); }
+.estado { display: inline-block; padding: .2rem .55rem; border: 2px solid currentColor; border-radius: 3px; font: 500 .85rem Montserrat; color: var(--suave); }
+.estado.PENDIENTE { color: var(--ambar); }
 .estado.VALIDADAS { color: var(--ok); }
 
 .progreso { list-style: none; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 0; margin: 0 0 1.5rem; }
-.progreso li { border-top: 6px solid var(--gris); padding-top: .35rem; font: 500 .75rem 'Roboto Condensed'; color: var(--suave); overflow-wrap: anywhere; }
+.progreso li { border-top: 6px solid var(--gris); padding-top: .35rem; font: 500 .75rem Montserrat; color: var(--suave); overflow-wrap: anywhere; }
 .progreso li.hecho { border-color: var(--azul); color: var(--navy); }
 
 /* Número grabado: el elemento propio de esta app. */
 .grabado { display: flex; flex-wrap: wrap; gap: 2px; }
-.grabado i { display: grid; place-items: center; width: 1.05rem; height: 1.6rem; font: 500 1rem 'Roboto Condensed'; font-style: normal; font-variant-numeric: slashed-zero; font-feature-settings: 'zero'; color: var(--navy); background: linear-gradient(#e2e4e8, #f7f8f9); border-bottom: 2px solid #9aa0ae; }
+.grabado i { display: grid; place-items: center; width: 1.05rem; height: 1.6rem; font: 500 1rem Montserrat; font-style: normal; font-variant-numeric: slashed-zero; font-feature-settings: 'zero'; color: var(--navy); background: linear-gradient(#e2e4e8, #f7f8f9); border-bottom: 2px solid #9aa0ae; }
 .grabado i.difiere { background: var(--mal); border-color: #5e0a11; color: var(--blanco); }
 
 .impronta { background: var(--blanco); border-left: 6px solid var(--gris); padding: 1rem; margin-bottom: 1rem; }
@@ -135,7 +142,7 @@ legend { float: left; width: 100%; grid-column: 1 / -1; font-weight: 700; color:
 /* Selector de marca como tira deslizable de opciones */
 .campo-marcas { display: grid; gap: .3rem; font-weight: 500; font-size: .92rem; align-content: start; }
 .chips { display: flex; gap: .5rem; overflow-x: auto; padding: .15rem .1rem .5rem; scrollbar-width: thin; }
-.chip { flex: 0 0 auto; min-height: 46px; padding: 0 1rem; border: 2px solid #9aa0ae; border-radius: 999px; background: var(--blanco); color: var(--texto); font: 600 .95rem Roboto; cursor: pointer; }
+.chip { flex: 0 0 auto; min-height: 46px; padding: 0 1rem; border: 2px solid #9aa0ae; border-radius: 999px; background: var(--blanco); color: var(--texto); font: 600 .95rem Montserrat; cursor: pointer; }
 .chip.activo { border-color: var(--azul); background: var(--azul); color: var(--blanco); }
 .acciones-titulo { display: flex; gap: .6rem; flex-wrap: wrap; }
 
@@ -150,13 +157,24 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 /* Vista agrupada por modelo */
 .filtros .agrupar { display: flex; align-items: center; gap: .5rem; align-self: end; padding-bottom: .8rem; font-weight: 500; font-size: .92rem; cursor: pointer; }
 .filtros .agrupar input { width: 22px; height: 22px; accent-color: var(--azul); cursor: pointer; }
-.grupo-modelo h2 { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; margin: 1.2rem 0 0; padding: .35rem .15rem; border-bottom: 3px solid var(--azul); font: 600 1.15rem 'Roboto Condensed'; color: var(--azul); text-transform: uppercase; letter-spacing: .02em; }
-.grupo-modelo h2 span { font: 500 .82rem Roboto; color: var(--suave); text-transform: none; }
+.grupo-modelo h2 { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; margin: 1.2rem 0 0; padding: .35rem .15rem; border-bottom: 3px solid var(--azul); font: 600 1.15rem Montserrat; color: var(--azul); text-transform: uppercase; letter-spacing: .02em; }
+.grupo-modelo h2 span { font: 500 .82rem Montserrat; color: var(--suave); text-transform: none; }
 
-/* Asignación de marcas a asesores */
+/* Asignación de marcas a asesores y tarjetas de usuario */
 .acciones-fila { display: flex; gap: .5rem; flex-wrap: wrap; }
 .editor-marcas { flex-basis: 100%; display: grid; gap: .6rem; padding: .6rem 0 .2rem; }
-.usuarios li { flex-wrap: wrap; }
+.usuarios { display: grid; gap: .7rem; background: transparent; }
+.usuarios li + li { border-top: 0; }
+.usuarios li { background: var(--blanco); border: 1px solid #e4e8ef; border-radius: 10px; box-shadow: 0 1px 3px rgba(25, 37, 91, .06); padding: .85rem 1rem; transition: box-shadow .15s, transform .15s; }
+.usuarios li strong { font-size: 1.02rem; font-weight: 700; }
+.usuarios li div > span strong { color: var(--navy); font-weight: 700; }
+.usuarios li:hover { box-shadow: 0 8px 22px rgba(25, 37, 91, .13); transform: translateY(-2px); }
+.usuarios li > .acciones-fila { margin-left: auto; }
+.usuarios .boton:hover:not(:disabled) { border-color: var(--azul); color: var(--azul); }
+@media (max-width: 540px) {
+  .usuarios li { flex-direction: column; align-items: stretch; }
+  .usuarios li > .acciones-fila { margin-left: 0; justify-content: flex-end; }
+}
 
 /* Espera del OCR: la foto recién tomada con barrido de escaneo */
 .leyendo { position: fixed; inset: 0; z-index: 10; display: grid; place-content: center; justify-items: center; gap: 1.3rem; padding: 1.2rem; background: linear-gradient(160deg, var(--navy) 0%, #0d1430 55%, #05070f 100%); color: var(--blanco); overflow: auto; }
@@ -165,7 +183,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .leyendo-banda { position: absolute; left: 0; right: 0; top: -25%; height: 24%; background: linear-gradient(to bottom, transparent, rgb(96 165 250 / .3) 42%, rgb(147 210 255 / .8) 50%, rgb(96 165 250 / .3) 58%, transparent); mix-blend-mode: screen; animation: barrido 1.7s ease-in-out infinite alternate; }
 @keyframes barrido { from { top: -25%; } to { top: 100%; } }
 .leyendo-caja { display: grid; justify-items: center; gap: .55rem; max-width: 430px; text-align: center; }
-.leyendo-caja strong { font: 600 1.2rem 'Roboto Condensed', sans-serif; letter-spacing: .02em; }
+.leyendo-caja strong { font: 600 1.2rem Montserrat, sans-serif; letter-spacing: .02em; }
 .leyendo-caja p { margin: 0; color: rgb(255 255 255 / .78); font-size: .92rem; }
 .leyendo-spinner { width: 42px; height: 42px; border-radius: 50%; border: 4px solid rgb(255 255 255 / .22); border-top-color: #60a5fa; animation: giro .9s linear infinite; }
 @keyframes giro { to { transform: rotate(360deg); } }
@@ -173,8 +191,9 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 
 /* Mi cuenta: identidad y estado, sin cambio de contraseña. */
 .cuenta { background: var(--blanco); padding: 1.5rem 1.25rem; display: grid; gap: .75rem; justify-items: start; }
+.cuenta-icono { color: var(--azul); }
 .cuenta-nombre { font-size: 1.3rem; color: var(--navy); }
-.badge-activo { display: inline-flex; align-items: center; gap: .45rem; padding: .3rem .7rem; border: 2px solid var(--ok); border-radius: 999px; font: 500 .9rem 'Roboto Condensed'; color: var(--ok); }
+.badge-activo { display: inline-flex; align-items: center; gap: .45rem; padding: .3rem .7rem; border: 2px solid var(--ok); border-radius: 999px; font: 500 .9rem Montserrat; color: var(--ok); }
 .badge-activo .punto { width: .6rem; height: .6rem; border-radius: 50%; background: var(--ok); }
 
 /* ---- Cotejar inventario: carga múltiple con arrastrar y soltar ---- */
@@ -184,6 +203,8 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .cotejo-encabezado p { margin: 0; color: var(--suave); max-width: 56ch; }
 
 .tarjeta-cotejo { background: var(--blanco); border-radius: 12px; box-shadow: 0 1px 3px rgba(25, 37, 91, .08), 0 6px 20px rgba(25, 37, 91, .07); padding: 1.4rem; margin-bottom: 1.5rem; }
+.verif-cabecera { display: flex; align-items: center; justify-content: space-between; gap: .6rem; flex-wrap: wrap; margin-bottom: .4rem; }
+.verif-cabecera h2 { margin: 0; }
 .tarjeta-cotejo form { display: grid; gap: 1.1rem; margin: 0; }
 
 .zona-carga { display: grid; justify-items: center; gap: .55rem; padding: 2.2rem 1.2rem; border: 2px dashed #aeb6c6; border-radius: 10px; background: #fbfcfe; color: var(--suave); text-align: center; cursor: pointer; transition: border-color .15s, background .15s, box-shadow .15s; }
@@ -207,7 +228,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .tip svg { flex-shrink: 0; margin-top: .15rem; color: var(--azul); }
 .tip p { margin: 0; font-size: .85rem; line-height: 1.5; }
 
-.boton-cotejar { display: inline-flex; align-items: center; justify-content: center; gap: .55rem; width: 100%; min-height: 50px; border: 0; border-radius: 8px; background: var(--azul); color: var(--blanco); font: 700 1.02rem Roboto; letter-spacing: .01em; cursor: pointer; transition: background .15s, transform .05s; }
+.boton-cotejar { display: inline-flex; align-items: center; justify-content: center; gap: .55rem; width: 100%; min-height: 50px; border: 0; border-radius: 8px; background: var(--azul); color: var(--blanco); font: 700 1.02rem Montserrat; letter-spacing: .01em; cursor: pointer; transition: background .15s, transform .05s; }
 .boton-cotejar:hover:not(:disabled) { background: var(--navy); }
 .boton-cotejar:active:not(:disabled) { transform: scale(.99); }
 .boton-cotejar:disabled { background: #b7c0d2; cursor: not-allowed; }

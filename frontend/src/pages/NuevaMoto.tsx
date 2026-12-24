@@ -21,8 +21,9 @@ export function NuevaMoto() {
   const [clientes, setClientes] = useState<{ id: string; nombre: string; email: string }[]>([]);
   const [error, setError] = useState('');
   const [enviando, setEnviando] = useState(false);
-  // inicio → camara → (leyendo) → confirmar → siguiente paso o formulario
-  const [paso, setPaso] = useState<'inicio' | 'camara' | 'leyendo' | 'confirmar' | 'formulario'>('inicio');
+  // inicio → camara → (leyendo) → confirmar → siguiente paso o formulario → listo
+  const [paso, setPaso] = useState<'inicio' | 'camara' | 'leyendo' | 'confirmar' | 'formulario' | 'listo'>('inicio');
+  const [creada, setCreada] = useState('');
   const [actual, setActual] = useState(0); // índice en PASOS
   const [tomadas, setTomadas] = useState<Partial<Record<Tipo, Tomada>>>({});
   const usuarioActual = sesion.leer()?.usuario;
@@ -73,8 +74,18 @@ export function NuevaMoto() {
       f.set('captura_motor', crypto.randomUUID());
       f.set('foto_motor', tomadas.MOTOR.blob, 'motor.jpg');
     }
-    try { const r = await api.enviar<{ id: string }>('POST', '/motos', f); ir(`/motos/${r.id}`, { replace: true }); }
+    try {
+      const r = await api.enviar<{ id: string }>('POST', '/motos', f);
+      setCreada(r.id); setEnviando(false); setPaso('listo');
+    }
     catch (x) { setError((x as Error).message); setEnviando(false); }
+  }
+
+  // Reinicia el flujo completo para registrar la siguiente moto sin salir de la pantalla.
+  function otra() {
+    setActual(0); setTomadas({}); setCreada(''); setError('');
+    vinEditado.current = false; setMarcaSel(marcasUso[0]); setMarcaOtra('');
+    setPaso('inicio');
   }
 
   const campo = (name: string, etiqueta: string, extra: React.InputHTMLAttributes<HTMLInputElement> = {}) =>
@@ -166,6 +177,26 @@ export function NuevaMoto() {
             <button type="button" className="boton" onClick={() => { vinEditado.current = false; setActual(0); setTomadas({}); setPaso('camara'); }}>Volver a tomar las fotos</button>
           </div>
         </form>
+      </>
+    );
+  }
+
+  if (paso === 'listo') {
+    return (
+      <>
+        <h1>Registrar moto recibida</h1>
+        <section className="impronta ok">
+          <header><h2>Motocicleta registrada</h2></header>
+          <p>Quedó como <strong>Recibida</strong>: el jefe comercial la verificará en el cotejo de inventario.</p>
+          <div className="acciones">
+            <button className="boton principal boton-otra" onClick={otra}>
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z" /></svg>
+              Registrar otra moto
+            </button>
+            <button className="boton" onClick={() => ir(`/motos/${creada}`, { replace: true })}>Ver la moto registrada</button>
+            <button className="boton" onClick={() => ir('/')}>Ir al listado</button>
+          </div>
+        </section>
       </>
     );
   }

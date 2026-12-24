@@ -2,11 +2,6 @@ import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, NavLink, Route, Routes } from 'react-router-dom';
 import { registerSW } from 'virtual:pwa-register';
-import '@fontsource/roboto/400.css';
-import '@fontsource/roboto/500.css';
-import '@fontsource/roboto/700.css';
-import '@fontsource/roboto/900.css';
-import '@fontsource/roboto-condensed/500.css';
 import './styles/app.css';
 import { sesion } from './lib/api';
 import { pendientes, sincronizar } from './lib/cola';
@@ -41,7 +36,7 @@ function App() {
         <img src="/brand/logo-blanco.png" alt="SUMOTO S.A." />
         <nav>
           <NavLink to="/" end>Motos</NavLink>
-          {interno && <NavLink to="/usuarios">{s.usuario.rol === 'admin' ? 'Usuarios' : 'Clientes'}</NavLink>}
+          {s.usuario.rol === 'admin' && <NavLink to="/usuarios">Usuarios</NavLink>}
           <NavLink to="/cuenta">Mi cuenta</NavLink>
           <button onClick={async () => { if ((await pendientes().catch(() => [])).length && !confirm('Hay capturas sin enviar. Quedarán en este teléfono hasta que usted vuelva a ingresar. ¿Salir?')) return; sesion.cerrar(); }}>Salir</button>
         </nav>
@@ -52,7 +47,7 @@ function App() {
           <Route path="/" element={<Motos />} />
           {interno && <Route path="/motos/nueva" element={<NuevaMoto />} />}
           <Route path="/motos/:id" element={<Detalle />} />
-          {interno && <Route path="/usuarios" element={<Usuarios />} />}
+          {s.usuario.rol === 'admin' && <Route path="/usuarios" element={<Usuarios />} />}
           {interno && <Route path="/cotejar" element={<Cotejar />} />}
           <Route path="/cuenta" element={<Cuenta />} />
           <Route path="*" element={<Navigate to="/" />} />

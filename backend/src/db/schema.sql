@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS motocicletas (
   factura_numero text,
   manifiesto_numero text,
   estado text NOT NULL DEFAULT 'RECIBIDA'
-    CHECK (estado IN ('RECIBIDA','IMPRONTAS_TOMADAS','VALIDADAS')),
+    CHECK (estado IN ('RECIBIDA','PENDIENTE','VALIDADAS')),
   creado_en timestamptz NOT NULL DEFAULT now(),
   UNIQUE (concesionario_id, vin)
 );
@@ -88,3 +88,9 @@ ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS marcas text[] NOT NULL DEFAULT '{}
 UPDATE motocicletas SET estado='VALIDADAS' WHERE estado IN ('ENVIADAS_TRANSITO','MATRICULADA');
 ALTER TABLE motocicletas DROP CONSTRAINT IF EXISTS motocicletas_estado_check;
 ALTER TABLE motocicletas ADD CONSTRAINT motocicletas_estado_check CHECK (estado IN ('RECIBIDA','IMPRONTAS_TOMADAS','VALIDADAS'));
+
+-- Migración: PENDIENTE reemplaza a IMPRONTAS_TOMADAS y VALIDADAS deja de ser automática:
+-- ahora la confirma el jefe al verificar la moto en el cotejo de inventario.
+UPDATE motocicletas SET estado='PENDIENTE' WHERE estado='IMPRONTAS_TOMADAS';
+ALTER TABLE motocicletas DROP CONSTRAINT IF EXISTS motocicletas_estado_check;
+ALTER TABLE motocicletas ADD CONSTRAINT motocicletas_estado_check CHECK (estado IN ('RECIBIDA','PENDIENTE','VALIDADAS'));

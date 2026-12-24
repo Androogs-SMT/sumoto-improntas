@@ -13,10 +13,11 @@ console.log(`Administrador disponible: ${email}`);
 
 // Superusuarios maestros: administradores sin marcas — lo ven todo y gestionan los usuarios.
 // Las claves NO van en el código fuente: se toman de variables de entorno en Railway
-// (ADMIN_MASTER_PASSWORD y YOLANDA_PASSWORD); si no están definidas, la cuenta no se siembra.
+// (ADMIN_MASTER_PASSWORD, YOLANDA_PASSWORD y KAREN_PASSWORD); si no están definidas, la cuenta no se siembra.
 const MAESTROS: [string, string, string | undefined][] = [
   ['admin.master', 'Administrador Maestro', process.env.ADMIN_MASTER_PASSWORD],
   ['yolanda.rojas', 'Yolanda Rojas', process.env.YOLANDA_PASSWORD],
+  ['karen.amezquita', 'Karen Amezquita', process.env.KAREN_PASSWORD],
 ];
 for (const [usuario, nombre, clave] of MAESTROS) {
   if (!clave) {

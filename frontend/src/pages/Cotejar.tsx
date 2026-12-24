@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react';
-import { api } from '../lib/api';
+import { useEffect, useRef, useState } from 'react';
+import { api, sesion, type MotoResumen } from '../lib/api';
+import { Estado } from '../components/Comunes';
 
 interface Reporte {
   archivos: number; filasLeidas: number; enArchivo: number; enSistema: number; coinciden: number;
@@ -28,12 +29,45 @@ function IconoExcel() {
 
 /** Cruce del inventario: los Excel del patio contra lo registrado en el sistema. */
 export function Cotejar() {
+  const { usuario } = sesion.leer()!;
+  const esJefe = usuario.rol === 'admin';
   const [archivos, setArchivos] = useState<File[]>([]);
   const [arrastrando, setArrastrando] = useState(false);
   const [reporte, setReporte] = useState<Reporte>();
   const [error, setError] = useState('');
   const [cargando, setCargando] = useState(false);
+  const [todas, setTodas] = useState(false);
+  const [recibidas, setRecibidas] = useState<MotoResumen[]>([]);
+  const [elegidas, setElegidas] = useState<Set<string>>(new Set());
+  const [validando, setValidando] = useState(false);
+  const [aviso, setAviso] = useState('');
   const selector = useRef<HTMLInputElement>(null);
+
+  const cargarRecibidas = () => {
+    if (!esJefe) return;
+    api.get<MotoResumen[]>('/motos')
+      .then((ms) => setRecibidas(ms))
+      .catch(() => {});
+  };
+  useEffect(cargarRecibidas, [esJefe]);
+
+  const alternar = (id: string) => setElegidas((e) => {
+    const n = new Set(e);
+    if (n.has(id)) n.delete(id); else n.add(id);
+    return n;
+  });
+
+  async function validarSeleccion() {
+    if (!elegidas.size) return;
+    setValidando(true); setError(''); setAviso('');
+    try {
+      const r = await api.enviar<{ validadas: number }>('POST', '/motos/validar', { ids: [...elegidas] });
+      setAviso(`${r.validadas} moto${r.validadas === 1 ? '' : 's'} validada${r.validadas === 1 ? '' : 's'} correctamente.`);
+      setElegidas(new Set());
+      cargarRecibidas();
+    } catch (x) { setError((x as Error).message); }
+    finally { setValidando(false); }
+  }
 
   function agregar(nuevos: FileList | File[]) {
     const entrantes = [...nuevos];
@@ -76,6 +110,47 @@ export function Cotejar() {
         <span className="acento" aria-hidden="true" />
         <p>Compare el inventario físico o del proveedor contra lo registrado en el sistema y encuentre las diferencias en segundos.</p>
       </header>
+
+      {esJefe && (() => {
+        const visibles = todas ? recibidas : recibidas.filter((m) => m.estado === 'RECIBIDA');
+        return (
+        <section className="tarjeta-cotejo verificacion">
+          <div className="verif-cabecera">
+            <h2>Motos por verificar ({visibles.length})</h2>
+            <div className="chips" role="group" aria-label="Qué motos mostrar">
+              <button type="button" className={`chip${!todas ? ' activo' : ''}`} onClick={() => setTodas(false)}>Solo recibidas</button>
+              <button type="button" className={`chip${todas ? ' activo' : ''}`} onClick={() => setTodas(true)}>Todas</button>
+            </div>
+          </div>
+          <p className="nota">Verifique cada moto físicamente contra su impronta y márquela. Las que valide quedan como <strong>Validadas</strong>; las que tengan la foto rechazada aparecen como <strong>Pendiente</strong> y primero hay que repetir la captura.</p>
+          {aviso && <p className="aviso" role="status">{aviso}</p>}
+          {visibles.length === 0 ? (
+            <p className="vacio">{todas ? 'No hay motos registradas.' : 'No hay motos recibidas esperando validación.'}</p>
+          ) : (
+            <>
+              <ul className="archivos">
+                {visibles.map((m) => (
+                  <li key={m.id}>
+                    <label className="elegir-moto" aria-label={`Elegir ${m.vin} para validar`}>
+                      <input type="checkbox" disabled={m.estado !== 'RECIBIDA'} checked={elegidas.has(m.id)} onChange={() => alternar(m.id)} />
+                    </label>
+                    <div className="archivo-datos">
+                      <strong>{[m.marca, m.modelo].filter(Boolean).join(' ') || m.vin}</strong>
+                      <span>{m.vin} · {m.operario_nombre}{m.creado_en ? ` · ${new Date(m.creado_en).toLocaleDateString('es-CO', { dateStyle: 'short' })}` : ''}</span>
+                    </div>
+                    <Estado e={m.estado} />
+                  </li>
+                ))}
+              </ul>
+              <button className="boton-cotejar" disabled={validando || !elegidas.size} onClick={validarSeleccion} type="button">
+                {validando && <span className="spinner" aria-hidden="true" />}
+                {validando ? 'Validando…' : `Validar seleccionadas${elegidas.size ? ` (${elegidas.size})` : ''}`}
+              </button>
+            </>
+          )}
+        </section>
+        );
+      })()}
 
       <section className="tarjeta-cotejo">
         <form onSubmit={cotejar}>
