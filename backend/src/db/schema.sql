@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS usuarios (
   rol text NOT NULL CHECK (rol IN ('admin','operario','cliente')),
   marcas text[] NOT NULL DEFAULT '{}',   -- operario: las únicas marcas que puede registrar; vacío = sin restricción
   concesionario_id uuid NOT NULL REFERENCES concesionarios(id),
+  jefe_id uuid REFERENCES usuarios(id), -- opcional: jefe comercial al que reporta el asesor
   activo boolean NOT NULL DEFAULT true,
   creado_en timestamptz NOT NULL DEFAULT now()
 );
@@ -83,6 +84,9 @@ ALTER TABLE motocicletas ALTER COLUMN color DROP NOT NULL;
 ALTER TABLE motocicletas ALTER COLUMN factura_numero DROP NOT NULL;
 
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS marcas text[] NOT NULL DEFAULT '{}';
+
+-- Migración: jefe_id para alcance por jefe comercial (opcional, para asesores)
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS jefe_id uuid REFERENCES usuarios(id);
 
 -- Migración: el flujo ya no tiene trámite de tránsito; las motos que estaban en ese paso quedan validadas.
 UPDATE motocicletas SET estado='VALIDADAS' WHERE estado IN ('ENVIADAS_TRANSITO','MATRICULADA');

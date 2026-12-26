@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, sesion, type MotoResumen } from '../lib/api';
 import { Estado, ESTADOS, Grabado } from '../components/Comunes';
+import { marcaGrupo } from '../lib/marcas';
 
 interface Indicadores { primeros_intentos: number; aprobacion_primer_intento: number | null; minutos_por_moto: number | null }
 
@@ -16,6 +17,7 @@ export function Motos() {
   const [hasta, setHasta] = useState('');
   const [elegidas, setElegidas] = useState<Set<string>>(new Set());
   const [porModelo, setPorModelo] = useState(false);
+  const [marcaSel, setMarcaSel] = useState('');
   const alternar = (id: string) => setElegidas((e) => {
     const n = new Set(e);
     if (n.has(id)) n.delete(id); else n.add(id);
@@ -39,8 +41,15 @@ export function Motos() {
   const texto = busca.toLowerCase();
   // 'en-CA' da aaaa-mm-dd en la zona horaria del aparato, así el filtro no se corre un día por el UTC de la base.
   const dia = (iso: string) => new Date(iso).toLocaleDateString('en-CA');
+  // Las marcas presentes en lo que la persona puede ver: el jefe multimarca (Hero y Fratelli,
+  // o el centro Auteco) separa así sus inventarios. Se deduplica sin importar mayúsculas y las
+  // submarcas cuentan como su marca madre: una TVS y una Zontes entran ambas por el chip Auteco.
+  const marcasEnLista = [...new Map(
+    (motos ?? []).map((m) => marcaGrupo(m.marca ?? '')).filter(Boolean).map((mc) => [mc.toLowerCase(), mc] as const)
+  ).values()].sort((a, b) => a.localeCompare(b, 'es'));
   const lista = motos?.filter((m) =>
     (!estado || m.estado === estado)
+    && (!marcaSel || marcaGrupo(m.marca ?? '').toLowerCase() === marcaSel.toLowerCase())
     && (!desde || dia(m.creado_en) >= desde)
     && (!hasta || dia(m.creado_en) <= hasta)
     && `${m.vin} ${m.placa ?? ''} ${m.factura_numero ?? ''} ${m.modelo ?? ''}`.toLowerCase().includes(texto));
@@ -104,6 +113,12 @@ export function Motos() {
           <label>Desde<input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} /></label>
           <label>Hasta<input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} /></label>
           <label className="agrupar"><input type="checkbox" checked={porModelo} onChange={(e) => setPorModelo(e.target.checked)} /> Agrupar por modelo</label>
+        </div>
+      )}
+      {rol !== 'cliente' && marcasEnLista.length > 1 && (
+        <div className="chips" role="group" aria-label="Separar por marca">
+          <button type="button" className={`chip${!marcaSel ? ' activo' : ''}`} onClick={() => setMarcaSel('')}>Todas las marcas</button>
+          {marcasEnLista.map((mc) => <button key={mc} type="button" className={`chip${marcaSel === mc ? ' activo' : ''}`} onClick={() => setMarcaSel(mc)}>{mc}</button>)}
         </div>
       )}
       {error && <p className="error" role="alert">{error}</p>}

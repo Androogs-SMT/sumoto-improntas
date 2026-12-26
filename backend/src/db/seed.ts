@@ -34,57 +34,65 @@ for (const [usuario, nombre, clave] of MAESTROS) {
 
 // Asesores comerciales: cada uno entra con su usuario nombre.apellido y la cédula como clave inicial,
 // y registra solo las marcas de su centro de trabajo. La siembra es idempotente: no pisa claves ya cambiadas.
+// El nombre se guarda en orden de lectura (Nombres Apellidos): es lo que se muestra en pantalla,
+// en el Excel y en el PDF, sin reordenamientos — la cantidad de apellidos varía de persona a persona
+// y ninguna rotación de palabras puede adivinarla. Por eso la siembra también corrige el nombre
+// de los que ya existen: esta lista es la fuente de verdad.
 const ASESORES: [string, string, string, string[]][] = [
-  ['alejandra.amezquita', 'Amezquita Maira Alejandra', '1192800537', ['Suzuki']],
-  ['alejandra.arcila', 'Arcila Arango Alejandra', '1113670027', ['Suzuki']],
-  ['alethza.ramirez', 'Ramirez Hoyos Alethza', '1114623390', ['Bajaj']],
-  ['angelica.ulcue', 'Ulcue Sanchez Angelica Maria', '1107512071', ['Auteco', 'TVS', 'Zontes', 'Ceronte', 'Victory', 'Kymco']],
-  ['claudia.calle', 'Calle Orjuela Claudia Lorena', '1113622073', ['AKT']],
-  ['claudia.serna', 'Serna Alvarez Claudia Yasmin', '67018103', ['Suzuki']],
-  ['cynthia.garcia', 'Garcia Varela Cynthia Antonella', '1007700377', ['Suzuki']],
-  ['daniel.forero', 'Forero Robayo Daniel Felipe', '1112389235', ['Hero', 'Fratelli']],
-  ['daniela.pena', 'Peña Lopez Daniela', '1113680899', ['Suzuki']],
-  ['daniela.vargas', 'Vargas Novoa Daniela Alejandra', '1052094947', ['Hero', 'Fratelli']],
-  ['diana.pineda', 'Pineda Cardona Diana', '66906626', ['AKT']],
-  ['diana.sanchez', 'Sanchez Quesada Diana Marcela', '1112223490', ['Suzuki']],
-  ['eduardo.polo', 'Polo Valencia Eduardo Luis', '1081797805', ['AKT']],
-  ['francis.murillo', 'Murillo Nieves Francis Cristina', '1107068271', ['Suzuki']],
-  ['fredy.getial', 'Getial Guerron Fredy Enrique', '1112222419', ['AKT']],
-  ['gina.alzate', 'Alzate Cardona Gina Vansessa', '1143855802', ['Bajaj']],
-  ['helen.campo', 'Campo Bastidas Helen Julieth', '1144092905', ['Suzuki']],
-  ['jackelinne.delgado', 'Delgado Aristizabal Jackelinne', '67017403', ['Hero', 'Fratelli']],
-  ['jaiver.cano', 'Cano Cardenas Jaiver', '1192780302', ['AKT']],
-  ['javier.bravo', 'Bravo Ardiles Javier Jose', '5141926', ['Suzuki']],
-  ['jenny.velasquez', 'Velasquez Maya Jenny Marcela', '1114896043', ['Honda']],
-  ['jessica.rodriguez', 'Rodriguez Parra Jessica Alexandra', '1112219625', ['Suzuki']],
-  ['jhon.rosero', 'Rosero Morales Jhon Anderson', '1113539265', ['Suzuki']],
-  ['juliana.duran', 'Duran Ordoñez Juliana', '1192811503', ['Hero', 'Fratelli']],
-  ['kerlin.riascos', 'Riascos Pizarro Kerlin Yuliana', '1006217193', ['Suzuki']],
-  ['laura.marin', 'Marin Guzman Laura Maria', '1115083176', ['AKT']],
-  ['leydi.marulanda', 'Marulanda Martinez Leydi Jovanna', '31582897', ['Auteco', 'TVS', 'Zontes', 'Ceronte', 'Victory', 'Kymco']],
-  ['luisa.jaramillo', 'Jaramillo Mora Luisa Fernanda', '1113669806', ['Bajaj']],
-  ['magali.escobar', 'Escobar Villamil Magali', '1114835617', ['Suzuki']],
-  ['magda.garcia', 'Garcia Jaramillo Magda Yuliet', '66782057', ['AKT']],
-  ['maria.ospina', 'Ospina Cuellar Maria de los Angeles', '1113658906', ['Hero', 'Fratelli']],
-  ['maria.pineda', 'Pineda Chamorro Maria Vanessa', '1113658768', ['AKT']],
-  ['maryuri.lopez', 'Lopez Alegria Maryuri', '1130658033', ['AKT']],
-  ['milton.zapata', 'Zapata Guerrero Milton Alberto', '1144056688', ['Suzuki']],
-  ['nasly.hoyos', 'Hoyos Lasso Nasly Amparo', '1113514192', ['AKT']],
-  ['octavio.quintero', 'Quintero Ospina Octavio Felipe', '14699943', ['AKT']],
-  ['ronaldo.ayala', 'Ayala Perdomo Ronaldo', '1006331482', ['Suzuki']],
-  ['sandra.ospina', 'Ospina Martinez Sandra Lorena', '66658716', ['Suzuki']],
-  ['steven.hernandez', 'Hernandez Arroyo Steven Andres', '1113656022', ['AKT']],
-  ['tatianna.rojas', 'Rojas Mora Tatianna', '1130679688', ['Bajaj']],
-  ['valeria.villalobos', 'Villalobos Caicedo Valeria', '1113639537', ['AKT']],
-  ['victoria.soto', 'Soto Diago Victoria', '1114900044', ['Honda']],
-  ['yurani.perea', 'Perea Guerrero Yurani', '66661453', ['AKT']],
-  ['yuri.carvajal', 'Carvajal Muñoz Yuri Tatiana', '1061796473', ['Suzuki']],
-  ['zamira.montenegro', 'Montenegro Murillo Zamira Isabel', '1113661825', ['Bajaj']],
+  ['alejandra.amezquita', 'Maira Alejandra Amezquita', '1192800537', ['Suzuki Cali']],
+  ['alejandra.arcila', 'Alejandra Arcila Arango', '1113670027', ['Suzuki']],
+  ['alethza.ramirez', 'Alethza Ramirez Hoyos', '1114623390', ['Bajaj']],
+  ['angelica.ulcue', 'Angelica Maria Ulcue Sanchez', '1107512071', ['Auteco']],
+  ['claudia.calle', 'Claudia Lorena Calle Orjuela', '1113622073', ['AKT']],
+  ['claudia.serna', 'Claudia Yasmin Serna Alvarez', '67018103', ['Suzuki Cali']],
+  ['cynthia.garcia', 'Cynthia Antonella Garcia Varela', '1007700377', ['Suzuki']],
+  ['daniel.forero', 'Daniel Felipe Forero Robayo', '1112389235', ['Hero', 'Fratelli']],
+  ['daniela.pena', 'Daniela Peña Lopez', '1113680899', ['Suzuki']],
+  ['daniela.vargas', 'Daniela Alejandra Vargas Novoa', '1052094947', ['Hero', 'Fratelli']],
+  ['diana.pineda', 'Diana Pineda Cardona', '66906626', ['AKT']],
+  ['diana.sanchez', 'Diana Marcela Sanchez Quesada', '1112223490', ['Suzuki']],
+  ['eduardo.polo', 'Eduardo Luis Polo Valencia', '1081797805', ['AKT']],
+  ['francis.murillo', 'Francis Cristina Murillo Nieves', '1107068271', ['Suzuki']],
+  ['fredy.getial', 'Fredy Enrique Getial Guerron', '1112222419', ['AKT']],
+  ['gina.alzate', 'Gina Vansessa Alzate Cardona', '1143855802', ['Bajaj']],
+  ['helen.campo', 'Helen Julieth Campo Bastidas', '1144092905', ['Suzuki Cali']],
+  ['jackelinne.delgado', 'Jackelinne Delgado Aristizabal', '67017403', ['Hero', 'Fratelli']],
+  ['jaiver.cano', 'Jaiver Cano Cardenas', '1192780302', ['AKT']],
+  ['javier.bravo', 'Javier Jose Bravo Ardiles', '5141926', ['Suzuki']],
+  ['jenny.velasquez', 'Jenny Marcela Velasquez Maya', '1114896043', ['Honda']],
+  ['jessica.rodriguez', 'Jessica Alexandra Rodriguez Parra', '1112219625', ['Suzuki']],
+  ['jhon.rosero', 'Jhon Anderson Rosero Morales', '1113539265', ['Suzuki']],
+  ['jose.salazar', 'Jose Antonio Salazar Henao', '94323621', ['Hero', 'Fratelli']],
+  ['juliana.duran', 'Juliana Duran Ordoñez', '1192811503', ['Hero', 'Fratelli']],
+  ['kerlin.riascos', 'Kerlin Yuliana Riascos Pizarro', '1006217193', ['Suzuki']],
+  ['laura.marin', 'Laura Maria Marin Guzman', '1115083176', ['AKT']],
+  ['leydi.marulanda', 'Leydi Jovanna Marulanda Martinez', '31582897', ['Auteco']],
+  ['luisa.jaramillo', 'Luisa Fernanda Jaramillo Mora', '1113669806', ['Bajaj']],
+  ['magali.escobar', 'Magali Escobar Villamil', '1114835617', ['Suzuki']],
+  ['magda.garcia', 'Magda Yuliet Garcia Jaramillo', '66782057', ['AKT']],
+  ['maria.ospina', 'Maria de los Angeles Ospina Cuellar', '1113658906', ['Hero', 'Fratelli']],
+  ['maria.pineda', 'Maria Vanessa Pineda Chamorro', '1113658768', ['AKT']],
+  ['maryuri.lopez', 'Maryuri Lopez Alegria', '1130658033', ['AKT']],
+  ['milton.zapata', 'Milton Alberto Zapata Guerrero', '1144056688', ['Suzuki Cali']],
+  ['nasly.hoyos', 'Nasly Amparo Hoyos Lasso', '1113514192', ['AKT']],
+  ['octavio.quintero', 'Octavio Felipe Quintero Ospina', '14699943', ['AKT']],
+  ['ronaldo.ayala', 'Ronaldo Ayala Perdomo', '1006331482', ['Suzuki']],
+  ['sandra.ospina', 'Sandra Lorena Ospina Martinez', '66658716', ['Suzuki']],
+  ['steven.hernandez', 'Steven Andres Hernandez Arroyo', '1113656022', ['AKT']],
+  ['tatianna.rojas', 'Tatianna Rojas Mora', '1130679688', ['Bajaj']],
+  ['valeria.villalobos', 'Valeria Villalobos Caicedo', '1113639537', ['AKT']],
+  ['victoria.soto', 'Victoria Soto Diago', '1114900044', ['Honda']],
+  ['yurani.perea', 'Yurani Perea Guerrero', '66661453', ['AKT']],
+  ['yuri.carvajal', 'Yuri Tatiana Carvajal Muñoz', '1061796473', ['Suzuki']],
+  ['zamira.montenegro', 'Zamira Isabel Montenegro Murillo', '1113661825', ['Bajaj']],
 ];
 for (const [usuario, nombre, cedula, marcas] of ASESORES) {
   const correo = `${usuario}@sumoto.com.co`;
   const [existe] = await q('SELECT 1 FROM usuarios WHERE email=$1', [correo]);
-  if (existe) continue;
+  if (existe) {
+    await q('UPDATE usuarios SET nombre=$1 WHERE email=$2 AND nombre<>$1', [nombre, correo]);
+    continue;
+  }
   await q(`INSERT INTO usuarios (nombre,email,password_hash,rol,marcas,concesionario_id) VALUES ($1,$2,$3,'operario',$4,$5)`,
     [nombre, correo, await bcrypt.hash(cedula, 12), marcas, c.id]);
 }
@@ -93,16 +101,19 @@ console.log(`${ASESORES.length} asesores comerciales verificados (nombre.apellid
 // Jefes comerciales: administran el inventario de las marcas de su jefatura (verificar, cotejar, exportar),
 // sin gestión de usuarios. Las marcas cubren las de los asesores de su centro de trabajo.
 const JEFES: [string, string, string, string[]][] = [
-  ['diana.castillo', 'Castillo Londoño Diana Mercedes', '1116250963', ['Suzuki']],
-  ['jefferson.diaz', 'Diaz Martinez Jefferson', '1144141364', ['Hero', 'Fratelli']],
-  ['katherine.cuevas', 'Cuevas Morales Katherine', '1113689454', ['Suzuki']],
-  ['luis.benitez', 'Benitez Rondon Luis Felipe', '1116246691', ['Auteco', 'TVS', 'Zontes', 'Ceronte', 'Victory', 'Kymco', 'Bajaj', 'Honda']],
-  ['miller.solarte', 'Solarte Ibarra Miller Orlando', '14696449', ['AKT']],
+  ['diana.castillo', 'Diana Mercedes Castillo Londoño', '1116250963', ['Suzuki Cali']],
+  ['jefferson.diaz', 'Jefferson Diaz Martinez', '1144141364', ['Hero', 'Fratelli']],
+  ['katherine.cuevas', 'Katherine Cuevas Morales', '1113689454', ['Suzuki']],
+  ['luis.benitez', 'Luis Felipe Benitez Rondon', '1116246691', ['Auteco', 'Bajaj', 'Honda']],
+  ['miller.solarte', 'Miller Orlando Solarte Ibarra', '14696449', ['AKT']],
 ];
 for (const [usuario, nombre, cedula, marcas] of JEFES) {
   const correo = `${usuario}@sumoto.com.co`;
   const [existe] = await q('SELECT 1 FROM usuarios WHERE email=$1', [correo]);
-  if (existe) continue;
+  if (existe) {
+    await q('UPDATE usuarios SET nombre=$1 WHERE email=$2 AND nombre<>$1', [nombre, correo]);
+    continue;
+  }
   await q(`INSERT INTO usuarios (nombre,email,password_hash,rol,marcas,concesionario_id) VALUES ($1,$2,$3,'admin',$4,$5)`,
     [nombre, correo, await bcrypt.hash(cedula, 12), marcas, c.id]);
 }
@@ -119,6 +130,32 @@ if (correccion.length) {
   await q(`UPDATE usuarios SET marcas=$1 WHERE email='luis.benitez@sumoto.com.co' AND marcas=$2`,
     [['Auteco', 'TVS', 'Zontes', 'Ceronte', 'Victory', 'Kymco', 'Bajaj', 'Honda'], viejas]);
   console.log('Corrección aplicada: TVS en el centro Auteco; Benitez con Bajaj y Honda.');
+}
+
+// Corrección única: las cinco submarcas de Auteco (TVS, Zontes, Ceronte, Victory, Kymco) no se
+// asignan por separado — la marca madre ya las incluye. Se quitan de la lista de quien tenga
+// Auteco conservando el orden; quien tenga solo una submarca (sin la madre) queda intacto.
+const submarcas = await q("INSERT INTO migraciones (id) VALUES ('auteco-submarcas-madre') ON CONFLICT DO NOTHING RETURNING id");
+if (submarcas.length) {
+  await q(`UPDATE usuarios SET marcas = (
+    SELECT array_agg(x ORDER BY ord) FROM unnest(marcas) WITH ORDINALITY AS u(x, ord)
+    WHERE x NOT IN ('TVS','Zontes','Ceronte','Victory','Kymco'))
+    WHERE 'Auteco' = ANY(marcas) AND marcas && ARRAY['TVS','Zontes','Ceronte','Victory','Kymco']::text[]`);
+  console.log('Corrección aplicada: submarcas de Auteco absorbidas por la marca madre.');
+}
+
+// Corrección única: el equipo de Diana Castillo (Cali) se clasifica como 'Suzuki Cali' y la
+// jefatura queda implícita en la marca — ya no hay asignaciones manuales de jefe_id. Se reclasifican
+// las cuentas del equipo que sigan con solo 'Suzuki' y las motos Suzuki que hayan registrado
+// (si no, su propio inventario histórico quedaría invisible para ellos). El resto de Suzuki sigue
+// con Katherine Cuevas. jefe_id se retira en todas las cuentas: el mecanismo quedó sin uso.
+const suzukiCali = await q("INSERT INTO migraciones (id) VALUES ('suzuki-cali-equipo') ON CONFLICT DO NOTHING RETURNING id");
+if (suzukiCali.length) {
+  const equipoCali = ['diana.castillo@sumoto.com.co', 'milton.zapata@sumoto.com.co', 'alejandra.amezquita@sumoto.com.co', 'helen.campo@sumoto.com.co', 'claudia.serna@sumoto.com.co'];
+  await q(`UPDATE usuarios SET marcas='{Suzuki Cali}' WHERE email=ANY($1) AND marcas='{Suzuki}'`, [equipoCali]);
+  await q(`UPDATE motocicletas SET marca='Suzuki Cali' WHERE lower(trim(marca))='suzuki' AND operario_id IN (SELECT id FROM usuarios WHERE email=ANY($1))`, [equipoCali]);
+  await q('UPDATE usuarios SET jefe_id=NULL WHERE jefe_id IS NOT NULL');
+  console.log('Corrección aplicada: equipo de Cali clasificado como Suzuki Cali; asignaciones de jefatura retiradas.');
 }
 
 // Las cuentas genéricas del arranque se borran: el registro ya es personal por asesor.

@@ -35,10 +35,25 @@ img { max-width: 100%; }
 .banda { margin: 0; background: #ffe8b3; color: #573500; padding: .5rem 1.25rem; text-align: center; font-weight: 500; }
 .contenido { max-width: 860px; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
 .contenido > h1 { margin-bottom: 1rem; }
+
+/* Búsqueda de usuarios */
+.busqueda-usuarios { margin-bottom: 1rem; }
+.input-busqueda { width: 100%; padding: .75rem 1rem; border: 2px solid var(--gris); border-radius: 4px; font: 400 1rem Montserrat; }
+.input-busqueda:focus { border-color: var(--azul); outline: none; }
+
+/* Modal de registros del asesor */
+.modal-registros { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 1rem; }
+.modal-contenido { background: var(--blanco); border-radius: 8px; max-width: 600px; width: 100%; max-height: 80vh; overflow-y: auto; padding: 1.5rem; }
+.modal-contenido h2 { margin-bottom: 1rem; }
+.modal-contenido .boton { margin-bottom: 1rem; }
+.modal-contenido .lista { margin-top: 1rem; border: 1px solid var(--gris); border-radius: 4px; }
+.modal-contenido .lista li { border-top: 1px solid var(--gris); }
+.modal-contenido .lista li:first-child { border-top: none; }
 .titulo { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; }
 .titulo p { margin: .25rem 0 0; color: var(--suave); }
 
 .boton { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 1.1rem; border: 2px solid var(--navy); border-radius: 4px; background: var(--blanco); color: var(--navy); font: 700 .95rem Montserrat; cursor: pointer; text-decoration: none; }
+.boton-chico { min-height: 28px; padding: 0 .8rem; font-size: .85rem; }
 .boton.principal { background: var(--azul); border-color: var(--azul); color: var(--blanco); }
 .boton.principal:hover { background: var(--navy); border-color: var(--navy); }
 .boton-otra { gap: .5rem; font-size: 1.05rem; min-height: 54px; padding: 0 1.4rem; }
@@ -161,7 +176,10 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .grupo-modelo h2 span { font: 500 .82rem Montserrat; color: var(--suave); text-transform: none; }
 
 /* Asignación de marcas a asesores y tarjetas de usuario */
-.acciones-fila { display: flex; gap: .5rem; flex-wrap: wrap; }
+/* La fila de botones de cada usuario no estira: cada botón toma su altura natural y
+   todos los de la fila son compactos (sin esto el stretch los iguala al más alto). */
+.usuarios .acciones-fila { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+.usuarios .acciones-fila .boton { min-height: 30px; padding: 0 .7rem; font-size: .82rem; }
 .editor-marcas { flex-basis: 100%; display: grid; gap: .6rem; padding: .6rem 0 .2rem; }
 .usuarios { display: grid; gap: .7rem; background: transparent; }
 .usuarios li + li { border-top: 0; }
@@ -193,6 +211,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .cuenta { background: var(--blanco); padding: 1.5rem 1.25rem; display: grid; gap: .75rem; justify-items: start; }
 .cuenta-icono { color: var(--azul); }
 .cuenta-nombre { font-size: 1.3rem; color: var(--navy); }
+.cuenta-usuario { color: var(--suave); font-size: .95rem; margin-top: -.45rem; }
 .badge-activo { display: inline-flex; align-items: center; gap: .45rem; padding: .3rem .7rem; border: 2px solid var(--ok); border-radius: 999px; font: 500 .9rem Montserrat; color: var(--ok); }
 .badge-activo .punto { width: .6rem; height: .6rem; border-radius: 50%; background: var(--ok); }
 
@@ -227,6 +246,9 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .tip { display: flex; gap: .6rem; align-items: flex-start; background: #f0f6fc; border-radius: 8px; padding: .75rem .9rem; color: #3c4a68; }
 .tip svg { flex-shrink: 0; margin-top: .15rem; color: var(--azul); }
 .tip p { margin: 0; font-size: .85rem; line-height: 1.5; }
+
+.cruce-marca { display: grid; gap: .5rem; }
+.cruce-marca > span { font-size: .88rem; color: #3c4a68; }
 
 .boton-cotejar { display: inline-flex; align-items: center; justify-content: center; gap: .55rem; width: 100%; min-height: 50px; border: 0; border-radius: 8px; background: var(--azul); color: var(--blanco); font: 700 1.02rem Montserrat; letter-spacing: .01em; cursor: pointer; transition: background .15s, transform .05s; }
 .boton-cotejar:hover:not(:disabled) { background: var(--navy); }

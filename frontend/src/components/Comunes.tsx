@@ -5,13 +5,6 @@ export const ESTADOS: Record<string, string> = {
   RECIBIDA: 'Recibida', PENDIENTE: 'Pendiente', VALIDADAS: 'Validadas',
 };
 
-/** Los nombres llegan como "Apellidos Nombres": se muestran "Nombres Apellidos".
- *  Los de dos palabras (los maestros) quedan igual. */
-export const reordenarNombre = (n: string) => {
-  const p = n.trim().split(/\s+/);
-  return p.length > 2 ? [...p.slice(2), ...p.slice(0, 2)].join(' ') : n;
-};
-
 export const Estado = ({ e }: { e: string }) => <span className={`estado ${e}`}>{ESTADOS[e] ?? e}</span>;
 
 export function Progreso({ estado }: { estado: string }) {

@@ -49,3 +49,7 @@ export const MODELOS: Record<string, string[]> = {
   Ceronte: ['Ceronte 200'],
   Zontes: ['Zontes 200 U1'],
 };
+
+// 'Suzuki Cali' es la clasificación del inventario del equipo de Cali, pero la moto es la misma:
+// usa el catálogo de modelos Suzuki.
+MODELOS['Suzuki Cali'] = MODELOS.Suzuki;

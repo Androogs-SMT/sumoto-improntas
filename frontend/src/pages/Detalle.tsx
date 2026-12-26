@@ -7,7 +7,7 @@ import { Estado, Foto, Grabado, Progreso } from '../components/Comunes';
 import { SelectorModelo } from '../components/SelectorModelo';
 
 const TIPOS: { tipo: Tipo; nombre: string }[] = [{ tipo: 'CHASIS', nombre: 'Chasis' }, { tipo: 'MOTOR', nombre: 'Motor' }];
-const CATALOGO = ['Suzuki', 'Hero', 'Bajaj', 'AKT', 'Honda', 'Auteco', 'TVS', 'Zontes', 'Ceronte', 'Victory', 'Kymco', 'Fratelli'];
+const CATALOGO = ['Suzuki', 'Suzuki Cali', 'Hero', 'Bajaj', 'AKT', 'Honda', 'Auteco', 'TVS', 'Zontes', 'Ceronte', 'Victory', 'Kymco', 'Fratelli'];
 
 export function Detalle() {
   const { id } = useParams() as { id: string };
@@ -110,7 +110,7 @@ export function Detalle() {
           <fieldset><legend>Editar datos del registro</legend>
             <p className="nota">El chasis y el motor no se corrigen aquí: se repite la captura con una foto nueva.</p>
             <label>VIN<input name="vin" defaultValue={moto.vin ?? ''} /></label>
-            {usuario.rol === 'operario' && usuario.marcas?.length ? (
+            {usuario.marcas?.length ? (
               <label>Marca<select name="marca" defaultValue={moto.marca ?? ''} onChange={(e) => setMarcaEdicion(e.target.value)}>
                 <option value="">Sin marca</option>
                 {usuario.marcas.map((x) => <option key={x} value={x}>{x}</option>)}

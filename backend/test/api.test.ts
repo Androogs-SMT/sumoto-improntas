@@ -31,10 +31,13 @@ const capturar = (quien: string, tipo: string, foto = nitida, captura = randomUU
   api(quien).post(`/api/motos/${moto}/improntas`).field('tipo', tipo).field('captura_id', captura).attach('foto', foto, 'a.jpg');
 
 // El registro llega con los datos confirmados y las fotos en una sola petición; la del motor es opcional.
+// El chasis por defecto es único por llamada: el primero conserva 'CH123456' (lo usan otras pruebas).
+let serieChasis = 0;
+const chasisUnico = () => (++serieChasis === 1 ? 'CH123456' : `CH${String(serieChasis).padStart(6, '0')}X`);
 const registrar = (quien: string, opt: { chasis?: Buffer | null; motor?: Buffer | null; extra?: Record<string, string> } = {}) => {
   let r = api(quien).post('/api/motos');
   const campos: Record<string, string> = {
-    vin: 'TESTVN12345678901', numero_chasis: 'CH123456', numero_motor: 'MT123456',
+    vin: 'TESTVN12345678901', numero_chasis: chasisUnico(), numero_motor: 'MT123456',
     marca: 'Suzuki', modelo: 'Prueba', color: 'Azul', factura_numero: 'F-1',
     captura_chasis: randomUUID(), captura_motor: randomUUID(), ...opt.extra,
   };
@@ -246,7 +249,7 @@ test('edición de datos: el dueño edita su moto, otro operario no la alcanza', 
   assert.equal((await api('op1').get(`/api/motos/${id}`)).body.modelo, 'Gixxer 250');
 });
 
-test('jefe comercial: ve lo de los asesores de sus marcas, no lo demás; no gestiona usuarios', async () => {
+test('jefe comercial: ve las motos y asesores de sus marcas, no lo demás; no gestiona usuarios', async () => {
   // Un asesor Hero y su jefe; el operario de siempre (op1) no tiene marcas: es invisible para todos los jefes.
   const hash = await bcrypt.hash(clave, 4);
   const [c] = await q('SELECT id FROM concesionarios LIMIT 1');
@@ -271,15 +274,19 @@ test('jefe comercial: ve lo de los asesores de sus marcas, no lo demás; no gest
   const frat = await registrar('ophero', { extra: { vin: 'FRAVIN12345678901', numero_chasis: 'CHFRA001AAA', marca: 'Fratelli' } });
   assert.equal(frat.status, 201, frat.text);
   assert.equal((await api('jefehero').get(`/api/motos/${frat.body.id}`)).status, 404, 'el jefe Hero no debe alcanzar una Fratelli');
-  // Y una Hero radicada por el administrador maestro sí aparece en su territorio.
+  // El territorio es de la marca sin importar quién la digite: una Hero radicada por el maestro
+  // también entra — si no, esa moto quedaría sin jefe que la verifique ni la cruce.
   const delAdmin = await registrar('admin', { extra: { vin: 'HEROADMIN12345678', numero_chasis: 'CHHEROADM01', marca: 'Hero' } });
   assert.equal(delAdmin.status, 201, delAdmin.text);
-  assert.equal((await api('jefehero').get(`/api/motos/${delAdmin.body.id}`)).status, 200, 'el jefe Hero ve cualquier Hero, la haya radicado quien sea');
+  assert.equal((await api('jefehero').get(`/api/motos/${delAdmin.body.id}`)).status, 200, 'el territorio Hero incluye las Hero radicadas por el maestro');
   // El jefe valida en el cotejo solo las motos de sus marcas: la Hero sí, la Fratelli no.
   const valJefe = await api('jefehero').post('/api/motos/validar').send({ ids: [r.body.id, frat.body.id] });
   assert.equal(valJefe.status, 200, valJefe.text);
   assert.equal(valJefe.body.validadas, 1, 'solo la Hero está en su alcance');
   assert.equal((await api('jefehero').get(`/api/motos/${r.body.id}`)).body.estado, 'VALIDADAS');
+  // El jefe también registra, pero solo de sus marcas: Hero sí, Suzuki no.
+  assert.equal((await registrar('jefehero', { motor: null, extra: { vin: 'JEFEVIN123456789', numero_chasis: 'CHJEFE001AA', marca: 'Hero', numero_motor: '', captura_motor: '' } })).status, 201);
+  assert.equal((await registrar('jefehero', { motor: null, extra: { vin: 'JEFEVIN12345678X', numero_chasis: 'CHJEFE002AA', marca: 'Suzuki', numero_motor: '', captura_motor: '' } })).status, 400);
   // El listado de usuarios del jefe solo incluye la gente de sus marcas: ni administradores ni asesores ajenos.
   const listaUsuarios = await api('jefehero').get('/api/usuarios');
   assert.equal(listaUsuarios.status, 200);
@@ -303,6 +310,83 @@ test('jefe comercial: ve lo de los asesores de sus marcas, no lo demás; no gest
   // El administrador maestro sigue viendo todo.
   const listaAdmin = (await api('admin').get('/api/motos')).body;
   assert.ok(listaAdmin.length > listaJefe.length, 'el maestro debe ver más motos que el jefe');
+});
+
+test('jefatura implícita por marca: Suzuki Cali y Suzuki son territorios separados sin asignación alguna', async () => {
+  // El caso real: Diana (Cali) y Katherine comparten la marca física Suzuki, pero sus equipos se
+  // clasifican distinto en la propia marca: 'Suzuki Cali' el de Cali, 'Suzuki' el resto. No hay
+  // asignaciones manuales: agregarle la marca a un asesor lo pone automáticamente en su territorio.
+  const hash = await bcrypt.hash(clave, 4);
+  const [c] = await q('SELECT id FROM concesionarios LIMIT 1');
+  for (const [k, nombre, rol, marcas] of [
+    ['jcali', 'Jefe Cali', 'admin', ['Suzuki Cali']],
+    ['jotra', 'Jefe Suzuki', 'admin', ['Suzuki']],
+    ['opcali', 'Asesor Cali', 'operario', ['Suzuki Cali']],
+    ['opotra', 'Asesor Suzuki', 'operario', ['Suzuki']],
+  ] as [string, string, string, string[]][]) {
+    await q('INSERT INTO usuarios (nombre,email,password_hash,rol,marcas,concesionario_id) VALUES ($1,$2,$3,$4,$5,$6)', [nombre, `${k}@t.co`, hash, rol, marcas, c.id]);
+  }
+  for (const k of ['jcali', 'jotra', 'opcali', 'opotra']) {
+    tok[k] = (await request(app).post('/api/auth/login').send({ email: `${k}@t.co`, password: clave })).body.token;
+  }
+
+  // Cada asesor registra una moto con la clasificación de su equipo.
+  const mCali = await registrar('opcali', { extra: { vin: 'SUZCALI123456789', numero_chasis: 'CHCALI00001', marca: 'Suzuki Cali' } });
+  const mOtra = await registrar('opotra', { extra: { vin: 'SUZOTRA123456789', numero_chasis: 'CHOTRA00001', marca: 'Suzuki' } });
+  assert.equal(mCali.status, 201, mCali.text);
+  assert.equal(mOtra.status, 201, mOtra.text);
+
+  // Usuarios: el jefe de Cali solo ve a su asesora; ni la del otro equipo, ni la otra jefe.
+  const usuariosCali = (await api('jcali').get('/api/usuarios')).body;
+  const correosCali = usuariosCali.map((x: { email: string }) => x.email);
+  assert.ok(correosCali.includes('opcali@t.co'), 've a su asesora');
+  assert.ok(!correosCali.includes('opotra@t.co'), 'no ve la asesora del otro equipo');
+  assert.ok(!correosCali.includes('jotra@t.co'), 'no ve a la otra jefe comercial');
+  assert.ok(!usuariosCali.some((x: { rol: string }) => x.rol === 'admin'), 'ningún admin aparece en su lista');
+
+  // Motos: solo las de su territorio; las del otro no las alcanza ni por id directo.
+  const motosCali = (await api('jcali').get('/api/motos')).body;
+  assert.ok(motosCali.some((m: { id: string }) => m.id === mCali.body.id), 've la moto de su equipo');
+  assert.ok(!motosCali.some((m: { id: string }) => m.id === mOtra.body.id), 'no ve la moto del otro equipo');
+  assert.equal((await api('jcali').get(`/api/motos/${mOtra.body.id}`)).status, 404);
+
+  // Espejo: el jefe Suzuki tampoco ve lo de Cali — 'Suzuki' y 'Suzuki Cali' no se cruzan.
+  const usuariosOtra = (await api('jotra').get('/api/usuarios')).body;
+  const correosOtra = usuariosOtra.map((x: { email: string }) => x.email);
+  assert.ok(correosOtra.includes('opotra@t.co'), 'el jefe Suzuki ve a su asesora');
+  assert.ok(!correosOtra.includes('opcali@t.co'), 'el jefe Suzuki no ve la asesora de Cali');
+  assert.ok(!correosOtra.includes('jcali@t.co'), 'el jefe Suzuki no ve al jefe de Cali');
+  assert.equal((await api('jotra').get(`/api/motos/${mCali.body.id}`)).status, 404);
+
+  // La moto que registra el propio jefe entra a su territorio porque lleva su clasificación.
+  const propia = await registrar('jcali', { motor: null, extra: { vin: 'SUZJEFE123456789', numero_chasis: 'CHJCALI0001', marca: 'Suzuki Cali', numero_motor: '', captura_motor: '' } });
+  assert.equal(propia.status, 201, propia.text);
+  assert.ok((await api('jcali').get('/api/motos')).body.some((m: { id: string }) => m.id === propia.body.id), 'el jefe ve la moto que él mismo registró');
+
+  // La prueba de fuego de la jefatura implícita: un asesor NUEVO con 'Suzuki Cali', sin asignación
+  // alguna, entra automáticamente al territorio del jefe de Cali — y no al del otro.
+  await q('INSERT INTO usuarios (nombre,email,password_hash,rol,marcas,concesionario_id) VALUES ($1,$2,$3,$4,$5,$6)', ['Asesor Nuevo Cali', 'opnuevocali@t.co', hash, 'operario', ['Suzuki Cali'], c.id]);
+  const correosCali2 = (await api('jcali').get('/api/usuarios')).body.map((x: { email: string }) => x.email);
+  assert.ok(correosCali2.includes('opnuevocali@t.co'), 'el asesor nuevo entra solo al equipo de Cali por su marca');
+  const correosSuz2 = (await api('jotra').get('/api/usuarios')).body.map((x: { email: string }) => x.email);
+  assert.ok(!correosSuz2.includes('opnuevocali@t.co'), 'y no aparece para el otro jefe Suzuki');
+
+  // El asesor restringido solo registra su clasificación: 'Suzuki' sola no le está permitida.
+  assert.equal((await registrar('opcali', { extra: { vin: 'CALINO1234567890', numero_chasis: 'CHCALINO001', marca: 'Suzuki' } })).status, 400);
+});
+
+test('jefe comercial: ve los operarios de sus marcas pero nunca otros administradores', async () => {
+  const hash = await bcrypt.hash(clave, 4);
+  const [c] = await q('SELECT id FROM concesionarios LIMIT 1');
+  await q("INSERT INTO usuarios (nombre,email,password_hash,rol,marcas,concesionario_id) VALUES ('Jefe Bajaj','jbajaj@t.co',$1,'admin',$2,$3)", [hash, ['Bajaj'], c.id]);
+  await q("INSERT INTO usuarios (nombre,email,password_hash,rol,marcas,concesionario_id) VALUES ('Jefe Bajaj Dos','jbajaj2@t.co',$1,'admin',$2,$3)", [hash, ['Bajaj'], c.id]);
+  await q("INSERT INTO usuarios (nombre,email,password_hash,rol,marcas,concesionario_id) VALUES ('Asesor Bajaj','opbajaj@t.co',$1,'operario',$2,$3)", [hash, ['Bajaj'], c.id]);
+  tok.jbajaj = (await request(app).post('/api/auth/login').send({ email: 'jbajaj@t.co', password: clave })).body.token;
+  const lista = (await api('jbajaj').get('/api/usuarios')).body;
+  const correos = lista.map((x: { email: string }) => x.email);
+  assert.ok(correos.includes('opbajaj@t.co'), 've al operario de su marca aunque no tenga asignación');
+  assert.ok(!correos.includes('jbajaj2@t.co'), 'no ve al otro jefe de la misma marca');
+  assert.ok(!lista.some((x: { rol: string }) => x.rol === 'admin'), 'ningún administrador aparece en la lista por marcas');
 });
 
 test('cotejo: cruza un Excel de inventario contra lo registrado', async () => {
@@ -331,6 +415,80 @@ test('cotejo: cruza un Excel de inventario contra lo registrado', async () => {
   assert.equal((await api('cli1').post('/api/motos/cotejar').attach('archivos', buffer, 'inventario.xlsx')).status, 403);
 });
 
+test('cotejo por marca: el inventario de una marca no acusa a las demás como faltantes', async () => {
+  // El jefe multimarca (Hero y Fratelli, o el centro Auteco) cruza un patio a la vez:
+  // sin el filtro, todas las motos de las otras marcas saldrían como "faltan en el archivo".
+  const ExcelJS = (await import('exceljs')).default;
+  const hero = await registrar('op1', { extra: { vin: 'HEROCRUCE1234567', numero_chasis: 'CHHEROCRUCE1', marca: 'Hero' } });
+  assert.equal(hero.status, 201, hero.text);
+  const suzukiFuera = await registrar('op1', { extra: { vin: 'SUZCRUCE123456789', numero_chasis: 'CHSUZCRUCE01', marca: 'Suzuki' } });
+  assert.equal(suzukiFuera.status, 201, suzukiFuera.text);
+  const libro = new ExcelJS.Workbook();
+  const hoja = libro.addWorksheet('Inv');
+  hoja.addRow(['NO. CHASIS']);
+  hoja.addRow(['CH123456']); // una Suzuki registrada: el Excel es del patio Suzuki
+  const buffer = Buffer.from(await libro.xlsx.writeBuffer());
+
+  // Sin marca: la Hero registrada sale como faltante en el archivo — el ruido que hay que evitar.
+  const sinMarca = await api('op1').post('/api/motos/cotejar').attach('archivos', buffer, 'inventario.xlsx');
+  assert.equal(sinMarca.status, 200, sinMarca.text);
+  assert.ok(sinMarca.body.faltanEnArchivo.some((f: { chasis: string }) => f.chasis === 'CHHEROCRUCE1'), 'sin filtro la Hero acusa como faltante');
+
+  // Con marca Suzuki: la Hero ya no aparece y las Suzuki registradas siguen en el cruce.
+  const conMarca = await api('op1').post('/api/motos/cotejar').field('marca', 'Suzuki').attach('archivos', buffer, 'inventario.xlsx');
+  assert.equal(conMarca.status, 200, conMarca.text);
+  assert.ok(!conMarca.body.faltanEnArchivo.some((f: { chasis: string }) => f.chasis === 'CHHEROCRUCE1'), 'la Hero no debe salir en un cruce Suzuki');
+  assert.ok(conMarca.body.faltanEnArchivo.some((f: { chasis: string }) => f.chasis === 'CHSUZCRUCE01'), 'las Suzuki sí siguen en el cruce');
+  assert.ok(conMarca.body.enSistema < sinMarca.body.enSistema, 'el universo del cruce se achica a la marca');
+
+  // La marca es solo un filtro adicional: no amplía el alcance del operario ni admite ruido inválido.
+  const soloHero = await api('op1').post('/api/motos/cotejar').field('marca', 'hero').attach('archivos', buffer, 'inventario.xlsx');
+  assert.equal(soloHero.status, 200, soloHero.text);
+  assert.equal(soloHero.body.enSistema, 1, 'sin importar mayúsculas, el cruce Hero solo ve la Hero');
+});
+
+test('submarcas de Auteco: la marca madre cubre TVS, Zontes, Ceronte, Victory y Kymco', async () => {
+  // El centro Auteco es un solo inventario aunque cada moto se anote con su submarca:
+  // quien tiene asignada Auteco registra, ve y cruza las submarcas como si fueran la misma marca.
+  const hash = await bcrypt.hash(clave, 4);
+  const [c] = await q('SELECT id FROM concesionarios LIMIT 1');
+  await q("INSERT INTO usuarios (nombre,email,password_hash,rol,marcas,concesionario_id) VALUES ('Asesor Auteco','opauteco@t.co',$1,'operario',$2,$3)", [hash, ['Auteco'], c.id]);
+  await q("INSERT INTO usuarios (nombre,email,password_hash,rol,marcas,concesionario_id) VALUES ('Jefe Auteco','jefeauteco@t.co',$1,'admin',$2,$3)", [hash, ['Auteco'], c.id]);
+  tok.opauteco = (await request(app).post('/api/auth/login').send({ email: 'opauteco@t.co', password: clave })).body.token;
+  tok.jefeauteco = (await request(app).post('/api/auth/login').send({ email: 'jefeauteco@t.co', password: clave })).body.token;
+
+  // El asesor anota la submarca real de la moto: TVS y Victory entran por su Auteco; una Suzuki no.
+  const tvs = await registrar('opauteco', { extra: { vin: 'TVSVIN1234567890', numero_chasis: 'CHTVS0000001', marca: 'TVS' } });
+  assert.equal(tvs.status, 201, tvs.text);
+  const victory = await registrar('opauteco', { extra: { vin: 'VICVIN1234567890', numero_chasis: 'CHVIC0000001', marca: 'Victory' } });
+  assert.equal(victory.status, 201, victory.text);
+  assert.equal((await registrar('opauteco', { extra: { vin: 'SUZNO12345678901', numero_chasis: 'CHSUZNO00001', marca: 'Suzuki' } })).status, 400);
+  // Al editar la ficha rige lo mismo: otra submarca sí, una marca ajena no.
+  assert.equal((await api('opauteco').patch(`/api/motos/${tvs.body.id}`).send({ marca: 'Zontes' })).status, 204);
+  assert.equal((await api('opauteco').patch(`/api/motos/${tvs.body.id}`).send({ marca: 'Suzuki' })).status, 400);
+  assert.equal((await api('opauteco').patch(`/api/motos/${tvs.body.id}`).send({ marca: 'TVS' })).status, 204);
+
+  // El jefe del centro las ve aunque ninguna diga literalmente "Auteco".
+  const delJefe = (await api('jefeauteco').get('/api/motos')).body;
+  assert.ok(delJefe.some((m: { id: string }) => m.id === tvs.body.id), 'el jefe Auteco ve la moto anotada como TVS');
+  assert.ok(delJefe.some((m: { id: string }) => m.id === victory.body.id), 'el jefe Auteco ve la moto anotada como Victory');
+  assert.equal((await api('jefeauteco').get(`/api/motos/${tvs.body.id}`)).status, 200);
+
+  // El cruce de un inventario "Auteco" abarca las motos anotadas con cualquiera de las submarcas.
+  const ExcelJS = (await import('exceljs')).default;
+  const libro = new ExcelJS.Workbook();
+  libro.addWorksheet('Inv').addRow(['NO. CHASIS']);
+  const buffer = Buffer.from(await libro.xlsx.writeBuffer());
+  const cruceAuteco = await api('jefeauteco').post('/api/motos/cotejar').field('marca', 'Auteco').attach('archivos', buffer, 'inventario.xlsx');
+  assert.equal(cruceAuteco.status, 200, cruceAuteco.text);
+  assert.ok(cruceAuteco.body.faltanEnArchivo.some((f: { chasis: string }) => f.chasis === 'CHTVS0000001'), 'la TVS entra en el cruce del patio Auteco');
+  assert.ok(cruceAuteco.body.faltanEnArchivo.some((f: { chasis: string }) => f.chasis === 'CHVIC0000001'), 'la Victory entra en el cruce del patio Auteco');
+  // La expansión es de un solo sentido: un cruce de solo TVS no jala las demás submarcas.
+  const cruceTvs = await api('jefeauteco').post('/api/motos/cotejar').field('marca', 'TVS').attach('archivos', buffer, 'inventario.xlsx');
+  assert.ok(cruceTvs.body.faltanEnArchivo.some((f: { chasis: string }) => f.chasis === 'CHTVS0000001'), 'el cruce TVS sí ve la TVS');
+  assert.ok(!cruceTvs.body.faltanEnArchivo.some((f: { chasis: string }) => f.chasis === 'CHVIC0000001'), 'el cruce TVS no jala la Victory');
+});
+
 test('operario no puede crear administradores', async () => {
   const r = await api('op1').post('/api/usuarios').send({ nombre: 'Intruso', email: 'x@t.co', password: clave, rol: 'admin' });
   assert.equal(r.status, 403);
@@ -339,7 +497,7 @@ test('operario no puede crear administradores', async () => {
 test('registro mínimo: solo foto y número de chasis; el VIN se copia del chasis', async () => {
   const r = await api('op1').post('/api/motos')
     .field('numero_chasis', 'CHMIN001XYZ').field('captura_chasis', randomUUID())
-    .field('vin', '').field('marca', '').field('modelo', '').field('color', '').field('factura_numero', '')
+    .field('vin', '').field('marca', '').field('modelo', 'Crossover').field('color', '').field('factura_numero', '')
     .attach('foto_chasis', nitida, 'c.jpg');
   assert.equal(r.status, 201, r.text);
   const m = (await api('op1').get(`/api/motos/${r.body.id}`)).body;
@@ -351,11 +509,13 @@ test('registro mínimo: solo foto y número de chasis; el VIN se copia del chasi
   assert.equal((await api('op1').get(`/api/motos/${r.body.id}/expediente.pdf`)).status, 409);
   await api('admin').post('/api/motos/validar').send({ ids: [r.body.id] });
   assert.equal((await api('op1').get(`/api/motos/${r.body.id}/expediente.pdf`)).status, 200);
-  // y repetir ese chasis choca por el VIN derivado
+  // y repetir ese chasis choca: ya fue registrado y se conserva el primero
   const repetido = await api('op1').post('/api/motos')
     .field('numero_chasis', 'CHMIN001XYZ').field('captura_chasis', randomUUID())
+    .field('modelo', 'Crossover')
     .attach('foto_chasis', nitida, 'c.jpg');
   assert.equal(repetido.status, 409);
+  assert.match(repetido.body.error, /ya fue registrado/);
 });
 
 test('marcas por asesor: solo registra las asignadas; el login acepta usuario sin correo', async () => {

@@ -22,6 +22,13 @@ auth.post('/login', limite, async (req, res) => {
 export const usuarios = Router();
 usuarios.use(autenticar);
 
+// La ficha propia, siempre fresca: la app actualiza con ella la sesión guardada en el teléfono
+// (corrección de nombres, cambios de marcas) sin obligar a la gente a salir y entrar de nuevo.
+usuarios.get('/me', (req, res) => {
+  const u = req.usuario;
+  res.json({ id: u.id, nombre: u.nombre, email: u.email, rol: u.rol, marcas: u.marcas ?? [] });
+});
+
 usuarios.get('/', permitir('admin', 'operario'), async (req, res) => {
   const u = req.usuario;
   const campos = 'id,nombre,email,rol,activo,marcas';
@@ -31,10 +38,12 @@ usuarios.get('/', permitir('admin', 'operario'), async (req, res) => {
     return;
   }
   if (u.marcas?.length) {
-    // El jefe comercial solo ve la gente de sus marcas: ni administradores ni asesores ajenos.
-    // Los clientes activos viajan también porque los necesita al editar las motos de su territorio.
+    // La jefatura es implícita en la marca: el jefe ve los asesores de sus marcas (para 'Suzuki Cali'
+    // solo ese equipo; 'Suzuki' y 'Suzuki Cali' no se cruzan porque son elementos distintos).
+    // La lista es de asesores y clientes: otro jefe o administrador NUNCA aparece,
+    // aunque comparta marca (dos jefes Suzuki, por ejemplo, no se ven entre sí).
     res.json(await q(`SELECT ${campos} FROM usuarios WHERE concesionario_id=$1
-      AND (marcas && $2::text[] OR (rol='cliente' AND activo)) ORDER BY nombre`, [u.concesionario_id, u.marcas]));
+      AND ((rol='operario' AND marcas && $2::text[]) OR (rol='cliente' AND activo)) ORDER BY nombre`, [u.concesionario_id, u.marcas]));
     return;
   }
   // El administrador maestro (sin marcas) es el único que ve a todo el mundo.

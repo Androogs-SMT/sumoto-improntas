@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, NavLink, Route, Routes } from 'react-router-dom';
 import { registerSW } from 'virtual:pwa-register';
 import './styles/app.css';
-import { sesion } from './lib/api';
+import { api, sesion, type Usuario } from './lib/api';
 import { pendientes, sincronizar } from './lib/cola';
 import { Ingreso } from './pages/Ingreso';
 import { Motos } from './pages/Motos';
@@ -16,9 +16,22 @@ import { Cuenta } from './pages/Cuenta';
 registerSW({ immediate: true });
 
 function App() {
-  const s = sesion.leer();
+  const [s, setS] = useState(() => sesion.leer());
   const [enCola, setEnCola] = useState(0);
   const [enLinea, setEnLinea] = useState(navigator.onLine);
+  // La sesión guardada en el teléfono envejece (corrección de nombres, cambio de marcas):
+  // al abrir la app se repite la ficha del servidor y se actualiza sola, sin reingresar.
+  useEffect(() => {
+    if (!sesion.leer()) return;
+    api.get<Usuario>('/usuarios/me').then((u) => {
+      const actual = sesion.leer();
+      if (!actual) return;
+      if (JSON.stringify(actual.usuario) !== JSON.stringify(u)) {
+        sesion.guardar({ token: actual.token, usuario: u });
+        setS({ token: actual.token, usuario: u });
+      }
+    }).catch(() => { /* sin conexión: se usa lo guardado */ });
+  }, []);
   useEffect(() => {
     if (!s) return;
     const contar = () => pendientes().then((p) => setEnCola(p.length)).catch(() => {});

@@ -7,7 +7,7 @@ import type pg from 'pg';
 import { config } from '../config.js';
 import { q, tx } from '../db/pool.js';
 import { autenticar, ErrorHttp, permitir, type Usuario } from '../auth.js';
-import { estadoSegunImprontas, normalizar, TIPOS } from '../services/reglas.js';
+import { estadoSegunImprontas, marcasEfectivas, normalizar, TIPOS } from '../services/reglas.js';
 import { revisarCalidad } from '../services/calidad.js';
 import { leerImpronta, type Lectura } from '../services/vision.js';
 import { guardar, leer } from '../services/storage.js';
@@ -18,24 +18,26 @@ export const motos = Router();
 motos.use(autenticar);
 
 /** Filtro por rol. Es la única puerta de acceso a una moto: úselo en toda consulta nueva. */
-function alcance(u: Usuario, desde = 1) {
+async function alcance(u: Usuario, desde = 1) {
   const p: unknown[] = [u.concesionario_id];
   let sql = `m.concesionario_id=$${desde}`;
   if (u.rol !== 'admin') {
     p.push(u.id);
     sql += ` AND m.${u.rol === 'operario' ? 'operario_id' : 'cliente_id'}=$${desde + 1}`;
   } else if (u.marcas?.length) {
-    // Jefe comercial: ve y exporta únicamente las motos de sus marcas, las haya registrado quien sea.
-    // Una moto de marca ajena nunca se le muestra, aunque la haya radicado un asesor de su equipo.
+    // Jefe comercial: ve y exporta únicamente las motos de sus marcas.
     // El administrador sin marcas asignadas es el maestro: lo ve todo.
-    p.push(u.marcas.map((x) => x.toLowerCase()));
+    // Las marcas efectivas incluyen las submarcas de cualquier marca madre (Auteco cubre TVS, Zontes…).
+    // La jefatura es implícita en la marca: 'Suzuki Cali' y 'Suzuki' son territorios distintos sin
+    // asignación alguna; las motos que registra el propio jefe entran solas porque llevan su marca.
+    p.push(marcasEfectivas(u.marcas));
     sql += ` AND lower(trim(m.marca)) = ANY($${desde + 1}::text[])`;
   }
   return { sql, p };
 }
 
 async function motoVisible(u: Usuario, id: string) {
-  const a = alcance(u, 2);
+  const a = await alcance(u, 2);
   const [m] = await q(`SELECT m.*, c.nombre AS cliente_nombre, o.nombre AS operario_nombre FROM motocicletas m
     LEFT JOIN usuarios c ON c.id=m.cliente_id JOIN usuarios o ON o.id=m.operario_id
     WHERE m.id=$1 AND ${a.sql}`, [z.string().uuid().parse(id), ...a.p]);
@@ -55,10 +57,18 @@ async function recalcular(c: pg.PoolClient, moto: string, usuario: string) {
 }
 
 motos.get('/', async (req, res) => {
-  const a = alcance(req.usuario);
-  res.json(await q(`SELECT m.id,m.vin,m.marca,m.modelo,m.color,m.placa,m.estado,m.factura_numero,m.creado_en,o.nombre AS operario_nombre,
+  const a = await alcance(req.usuario);
+  let sql = `SELECT m.id,m.vin,m.marca,m.modelo,m.color,m.placa,m.estado,m.factura_numero,m.creado_en,o.nombre AS operario_nombre,
       (SELECT count(*)::int FROM improntas i WHERE i.motocicleta_id=m.id AND i.vigente AND i.calidad='APROBADA' AND NOT i.discrepancia) AS aprobadas
-    FROM motocicletas m JOIN usuarios o ON o.id=m.operario_id WHERE ${a.sql} ORDER BY m.creado_en DESC LIMIT 500`, a.p));
+    FROM motocicletas m JOIN usuarios o ON o.id=m.operario_id WHERE ${a.sql}`;
+  const p = [...a.p];
+  // Filtro opcional por operario_id (para que jefes/admins vean registros de un asesor específico)
+  if (req.query.operario_id && (req.usuario.rol === 'admin' || req.usuario.rol === 'operario')) {
+    sql += ` AND m.operario_id=$${p.length + 1}`;
+    p.push(req.query.operario_id);
+  }
+  sql += ' ORDER BY m.creado_en DESC LIMIT 500';
+  res.json(await q(sql, p));
 });
 
 /** Indicadores del MVP (solo admin). */
@@ -92,7 +102,7 @@ function fechaExcel(d: Date | string | null) {
 /** Inventario en Excel para cotejar con el físico: se eligen las motos en el listado y se exportan solo esas.
  *  El alcance por rol se mantiene aunque lleguen ids ajenos: el operario nunca exporta lo que no ve. */
 motos.post('/exportar.xlsx', permitir('admin', 'operario'), async (req, res) => {
-  const a = alcance(req.usuario);
+  const a = await alcance(req.usuario);
   const { ids } = z.object({ ids: z.array(z.string().uuid()).max(500).optional() }).parse(req.body ?? {});
   let sql = `SELECT m.*, c.nombre AS cliente_nombre, o.nombre AS operario_nombre
     FROM motocicletas m LEFT JOIN usuarios c ON c.id=m.cliente_id JOIN usuarios o ON o.id=m.operario_id
@@ -171,7 +181,7 @@ const Moto = z.object({
   vin: opcional(z.string().transform(normalizar).pipe(z.string().min(5).max(25))),
   numero_chasis: numero,
   numero_motor: opcional(z.string().transform(normalizar).pipe(z.string().min(5).max(25))),
-  marca: opcional(z.string().trim().min(1)), modelo: opcional(z.string().trim().min(1)), color: opcional(z.string().trim().min(1)),
+  marca: opcional(z.string().trim().min(1)), modelo: z.string().trim().min(1), color: opcional(z.string().trim().min(1)),
   placa: z.string().trim().toUpperCase().max(8).optional(),
   factura_numero: opcional(z.string().trim().min(1)), manifiesto_numero: z.string().trim().optional(),
   // El formulario multipart envía '' cuando no hay cliente: se trata como ausente.
@@ -211,7 +221,7 @@ motos.post('/lectura', permitir('admin', 'operario'), limiteLectura, subir.field
  *  Solo pasan las que están en RECIBIDA: una PENDIENTE tiene la foto rechazada y primero hay que retomar. */
 motos.post('/validar', permitir('admin'), async (req, res) => {
   const { ids } = z.object({ ids: z.array(z.string().uuid()).min(1).max(500) }).parse(req.body);
-  const a = alcance(req.usuario, 2);
+  const a = await alcance(req.usuario, 2);
   const validadas = await tx(async (c) => {
     const { rows } = await c.query(
       `UPDATE motocicletas m SET estado='VALIDADAS' WHERE m.id=ANY($1::uuid[]) AND m.estado='RECIBIDA' AND ${a.sql} RETURNING m.id`,
@@ -296,6 +306,10 @@ async function extraerChasis(buffer: Buffer, archivo: string): Promise<FilaArchi
 motos.post('/cotejar', permitir('admin', 'operario'), subirExcel.array('archivos', 5), async (req, res) => {
   const archivos = req.files as Express.Multer.File[] | undefined;
   if (!archivos?.length) throw new ErrorHttp(400, 'Adjunte al menos un archivo Excel (.xlsx).');
+  // Un inventario físico es de una sola marca: si llega, el cruce se acota a ella.
+  // Sin ella las otras marcas del jefe saldrían todas como "faltan en el archivo". Es un filtro
+  // adicional sobre el alcance — nunca lo amplía: una marca fuera del territorio del jefe da conjunto vacío.
+  const { marca } = z.object({ marca: z.string().trim().min(1).max(60).optional() }).parse(req.body ?? {});
   const leidas: FilaArchivo[] = [];
   for (const f of archivos) {
     try { leidas.push(...await extraerChasis(f.buffer, f.originalname)); }
@@ -305,9 +319,16 @@ motos.post('/cotejar', permitir('admin', 'operario'), subirExcel.array('archivos
   const vistos = new Map<string, FilaArchivo>();
   for (const f of leidas) if (!vistos.has(f.chasis)) vistos.set(f.chasis, f);
 
-  const a = alcance(req.usuario);
-  const registradas = await q(`SELECT m.numero_chasis,m.modelo,m.vin,m.creado_en,o.nombre AS operario_nombre
-    FROM motocicletas m JOIN usuarios o ON o.id=m.operario_id WHERE ${a.sql}`, a.p);
+  const a = await alcance(req.usuario);
+  let sqlRegistradas = `SELECT m.numero_chasis,m.modelo,m.vin,m.creado_en,o.nombre AS operario_nombre
+    FROM motocicletas m JOIN usuarios o ON o.id=m.operario_id WHERE ${a.sql}`;
+  const pRegistradas = [...a.p];
+  if (marca) {
+    // Si el inventario es de una marca madre, cruzan también las motos anotadas con sus submarcas.
+    pRegistradas.push(marcasEfectivas([marca]));
+    sqlRegistradas += ` AND lower(trim(m.marca)) = ANY($${pRegistradas.length}::text[])`;
+  }
+  const registradas = await q(sqlRegistradas, pRegistradas);
   const enSistema = new Map<string, { modelo: string; vin: string; operario: string; fecha: string }>();
   for (const m of registradas) {
     const n = normalizar(m.numero_chasis ?? '');
@@ -351,9 +372,12 @@ motos.post('/cotejar', permitir('admin', 'operario'), subirExcel.array('archivos
 motos.post('/', permitir('admin', 'operario'), subir.fields([{ name: 'foto_chasis', maxCount: 1 }, { name: 'foto_motor', maxCount: 1 }]), async (req, res) => {
   const d = Moto.parse(req.body);
   await validarCliente(req.usuario, d.cliente_id);
-  // Un operario con marcas asignadas solo registra esas; sin asignar no tiene restricción, y el admin registra cualquiera.
-  if (d.marca && req.usuario.rol === 'operario' && req.usuario.marcas.length) {
-    const permitida = req.usuario.marcas.some((m) => m.toLowerCase() === d.marca!.toLowerCase());
+  // Un chasis solo se registra una vez: el primer registro manda y el duplicado se descarta.
+  const [yaExiste] = await q('SELECT 1 FROM motocicletas WHERE concesionario_id=$1 AND numero_chasis=$2', [req.usuario.concesionario_id, d.numero_chasis]);
+  if (yaExiste) throw new ErrorHttp(409, 'Ese chasis ya fue registrado anteriormente. Se conserva el registro original.');
+  // Quien tiene marcas asignadas (asesor o jefe comercial) solo registra esas; el maestro no tiene restricción.
+  if (d.marca && req.usuario.marcas?.length) {
+    const permitida = marcasEfectivas(req.usuario.marcas).includes(d.marca.toLowerCase());
     if (!permitida) throw new ErrorHttp(400, `La marca ${d.marca} no está entre sus marcas asignadas (${req.usuario.marcas.join(', ')}).`);
   }
   const archivos = req.files as Record<string, Express.Multer.File[]> | undefined;
@@ -426,8 +450,8 @@ motos.patch('/:id', permitir('admin', 'operario'), async (req, res) => {
     if (v.length < 5 || v.length > 25) throw new ErrorHttp(400, 'El VIN debe tener entre 5 y 25 caracteres.');
     limpio.vin = v;
   }
-  if (limpio.marca && req.usuario.rol === 'operario' && req.usuario.marcas.length) {
-    const permitida = req.usuario.marcas.some((x) => x.toLowerCase() === limpio.marca!.toLowerCase());
+  if (limpio.marca && req.usuario.marcas?.length) {
+    const permitida = marcasEfectivas(req.usuario.marcas).includes(limpio.marca.toLowerCase());
     if (!permitida) throw new ErrorHttp(400, `La marca ${limpio.marca} no está entre sus marcas asignadas (${req.usuario.marcas.join(', ')}).`);
   }
   if (d.cliente_id !== undefined) {

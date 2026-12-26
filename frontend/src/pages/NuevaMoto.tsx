@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { api, sesion, type Tipo } from '../lib/api';
 import { Camara } from '../components/Camara';
 import { SelectorModelo } from '../components/SelectorModelo';
+import { expandirMarcas } from '../lib/marcas';
 
 interface Lectura { numero: string; legible: boolean; confianza: number; problemas: string[] }
 interface Tomada { blob: Blob; lectura: Lectura | null; errorLectura?: string }
@@ -14,7 +15,7 @@ const PASOS: { tipo: Tipo; nombre: string; ayuda: string }[] = [
 
 // Catálogo completo del concesionario: lo usa el admin y los operarios sin marcas asignadas.
 // Un operario con marcas asignadas solo ve las suyas y no puede escribir otra.
-const CATALOGO = ['Suzuki', 'Hero', 'Bajaj', 'AKT', 'Honda', 'Auteco', 'TVS', 'Zontes', 'Ceronte', 'Victory', 'Kymco', 'Fratelli'];
+const CATALOGO = ['Suzuki', 'Suzuki Cali', 'Hero', 'Bajaj', 'AKT', 'Honda', 'Auteco', 'TVS', 'Zontes', 'Ceronte', 'Victory', 'Kymco', 'Fratelli'];
 
 export function NuevaMoto() {
   const ir = useNavigate();
@@ -27,8 +28,11 @@ export function NuevaMoto() {
   const [actual, setActual] = useState(0); // índice en PASOS
   const [tomadas, setTomadas] = useState<Partial<Record<Tipo, Tomada>>>({});
   const usuarioActual = sesion.leer()?.usuario;
-  const restringido = usuarioActual?.rol !== 'admin' && !!usuarioActual?.marcas?.length;
-  const marcasUso = restringido ? usuarioActual!.marcas! : CATALOGO;
+  // Quien tenga marcas asignadas (asesor u jefe comercial) solo registra esas; el maestro no tiene restricción.
+  const restringido = !!usuarioActual?.marcas?.length;
+  // La asignación puede ser la marca madre (Auteco): al registrar se ofrecen también sus
+  // submarcas, porque el catálogo de modelos depende de ella (un Apache se anota como TVS).
+  const marcasUso = expandirMarcas(restringido ? usuarioActual!.marcas! : CATALOGO);
   const [marcaSel, setMarcaSel] = useState(marcasUso[0]);
   const [marcaOtra, setMarcaOtra] = useState('');
   // El VIN es casi siempre el mismo número del chasis: se copia solo hasta que el asesor lo edite a mano.

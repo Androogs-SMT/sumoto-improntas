@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, sesion, type MotoResumen } from '../lib/api';
 import { Estado } from '../components/Comunes';
+import { marcaGrupo } from '../lib/marcas';
 
 interface Reporte {
   archivos: number; filasLeidas: number; enArchivo: number; enSistema: number; coinciden: number;
@@ -41,7 +42,20 @@ export function Cotejar() {
   const [elegidas, setElegidas] = useState<Set<string>>(new Set());
   const [validando, setValidando] = useState(false);
   const [aviso, setAviso] = useState('');
+  const [marcaVerif, setMarcaVerif] = useState('');
+  const [marcaCruce, setMarcaCruce] = useState('');
   const selector = useRef<HTMLInputElement>(null);
+
+  // Las marcas presentes en la lista por verificar: el jefe multimarca recorre un patio a la vez.
+  // Las submarcas se agrupan con su madre: en el patio de Auteco hay TVS, Zontes… y es un solo recorrido.
+  const marcasVerif = [...new Map(
+    recibidas.map((m) => marcaGrupo(m.marca ?? '')).filter(Boolean).map((mc) => [mc.toLowerCase(), mc] as const)
+  ).values()].sort((a, b) => a.localeCompare(b, 'es'));
+  // Para el cruce las marcas salen de las asignadas al usuario, no de las motos:
+  // el primer inventario de una marca se cruza antes de tener ninguna registrada.
+  // Se agrupan por la madre por si una asignación vieja aún lista submarcas por separado.
+  const marcasCruce = [...new Set((usuario.marcas ?? []).map(marcaGrupo))];
+  const porMarca = (m: MotoResumen, sel: string) => !sel || marcaGrupo(m.marca ?? '').toLowerCase() === sel.toLowerCase();
 
   const cargarRecibidas = () => {
     if (!esJefe) return;
@@ -98,6 +112,7 @@ export function Cotejar() {
     setCargando(true); setError(''); setReporte(undefined);
     const datos = new FormData();
     for (const a of archivos) datos.append('archivos', a);
+    if (marcaCruce) datos.append('marca', marcaCruce);
     try { setReporte(await api.enviar<Reporte>('POST', '/motos/cotejar', datos)); }
     catch (x) { setError((x as Error).message); }
     finally { setCargando(false); }
@@ -112,7 +127,7 @@ export function Cotejar() {
       </header>
 
       {esJefe && (() => {
-        const visibles = todas ? recibidas : recibidas.filter((m) => m.estado === 'RECIBIDA');
+        const visibles = (todas ? recibidas : recibidas.filter((m) => m.estado === 'RECIBIDA')).filter((m) => porMarca(m, marcaVerif));
         return (
         <section className="tarjeta-cotejo verificacion">
           <div className="verif-cabecera">
@@ -122,12 +137,31 @@ export function Cotejar() {
               <button type="button" className={`chip${todas ? ' activo' : ''}`} onClick={() => setTodas(true)}>Todas</button>
             </div>
           </div>
+          {marcasVerif.length > 1 && (
+            <div className="chips" role="group" aria-label="Separar por marca">
+              <button type="button" className={`chip${!marcaVerif ? ' activo' : ''}`} onClick={() => setMarcaVerif('')}>Todas las marcas</button>
+              {marcasVerif.map((mc) => <button key={mc} type="button" className={`chip${marcaVerif === mc ? ' activo' : ''}`} onClick={() => setMarcaVerif(mc)}>{mc}</button>)}
+            </div>
+          )}
           <p className="nota">Verifique cada moto físicamente contra su impronta y márquela. Las que valide quedan como <strong>Validadas</strong>; las que tengan la foto rechazada aparecen como <strong>Pendiente</strong> y primero hay que repetir la captura.</p>
           {aviso && <p className="aviso" role="status">{aviso}</p>}
           {visibles.length === 0 ? (
             <p className="vacio">{todas ? 'No hay motos registradas.' : 'No hay motos recibidas esperando validación.'}</p>
           ) : (
             <>
+              <label className="todas">
+                <input type="checkbox"
+                  checked={visibles.some((m) => m.estado === 'RECIBIDA') && visibles.filter((m) => m.estado === 'RECIBIDA').every((m) => elegidas.has(m.id))}
+                  onChange={(e) => setElegidas((prev) => {
+                    const n = new Set(prev);
+                    for (const m of visibles) {
+                      if (m.estado !== 'RECIBIDA') continue;
+                      if (e.target.checked) n.add(m.id); else n.delete(m.id);
+                    }
+                    return n;
+                  })} />
+                Marcar todas las recibidas de la lista
+              </label>
               <ul className="archivos">
                 {visibles.map((m) => (
                   <li key={m.id}>
@@ -206,6 +240,16 @@ export function Cotejar() {
           </div>
 
           {error && <p className="error" role="alert">{error}</p>}
+
+          {marcasCruce.length > 1 && (
+            <div className="cruce-marca">
+              <span>¿De qué marca es este inventario? El cruce compara solo contra ella:</span>
+              <div className="chips" role="group" aria-label="Marca del inventario a cotejar">
+                <button type="button" className={`chip${!marcaCruce ? ' activo' : ''}`} onClick={() => setMarcaCruce('')}>Todas las marcas</button>
+                {marcasCruce.map((mc) => <button key={mc} type="button" className={`chip${marcaCruce === mc ? ' activo' : ''}`} onClick={() => setMarcaCruce(mc)}>{mc}</button>)}
+              </div>
+            </div>
+          )}
 
           <button className="boton-cotejar" disabled={cargando || !archivos.length}>
             {cargando && <span className="spinner" aria-hidden="true" />}

@@ -1,6 +1,6 @@
 import { useEffect, useState, type Dispatch, type SetStateAction } from 'react';
-import { api, sesion } from '../lib/api';
-import { reordenarNombre } from '../components/Comunes';
+import { api, sesion, type MotoResumen } from '../lib/api';
+import { Estado } from '../components/Comunes';
 
 interface Fila { id: string; nombre: string; email: string; rol: string; activo: boolean; marcas: string[] }
 
@@ -13,7 +13,10 @@ const conMarcas = (f: Fila) => f.rol === 'operario' || (f.rol === 'admin' && !!f
 const marcasTexto = (f: Fila) => (f.marcas?.length ? f.marcas.join(', ') : 'todas');
 
 // Las marcas que el concesionario trabaja: de aquí salen las que se asignan a cada asesor.
-const CATALOGO = ['Suzuki', 'Hero', 'Bajaj', 'AKT', 'Honda', 'Auteco', 'TVS', 'Zontes', 'Ceronte', 'Victory', 'Kymco', 'Fratelli'];
+// Las submarcas de Auteco no se asignan por separado: quien tiene Auteco las cubre todas.
+// 'Suzuki Cali' es una clasificación aparte de Suzuki: separa el inventario del equipo de Cali
+// del resto de la marca — la jefatura va implícita en ella, sin asignaciones manuales.
+const CATALOGO = ['Suzuki', 'Suzuki Cali', 'Hero', 'Bajaj', 'AKT', 'Honda', 'Auteco', 'Fratelli'];
 
 function Chips({ elegidas, alternar }: { elegidas: Set<string>; alternar: (m: string) => void }) {
   return (
@@ -40,6 +43,9 @@ export function Usuarios() {
   const [marcasNuevo, setMarcasNuevo] = useState<Set<string>>(new Set());
   const [editando, setEditando] = useState<string | null>(null);
   const [marcasEdicion, setMarcasEdicion] = useState<Set<string>>(new Set());
+  const [busqueda, setBusqueda] = useState('');
+  const [asesorSeleccionado, setAsesorSeleccionado] = useState<{ id: string; nombre: string } | null>(null);
+  const [registrosAsesor, setRegistrosAsesor] = useState<MotoResumen[]>([]);
   const cargar = () => api.get<Fila[]>('/usuarios').then(setFilas).catch((e) => setMsg({ ok: false, texto: e.message }));
   useEffect(() => { cargar(); }, []);
 
@@ -66,9 +72,51 @@ export function Usuarios() {
     } catch (x) { setMsg({ ok: false, texto: (x as Error).message }); }
   }
 
+  async function verRegistros(asesor: Fila) {
+    setAsesorSeleccionado({ id: asesor.id, nombre: asesor.nombre });
+    try {
+      const motos = await api.get<MotoResumen[]>(`/motos?operario_id=${asesor.id}`);
+      setRegistrosAsesor(motos);
+    } catch (x) {
+      setMsg({ ok: false, texto: (x as Error).message });
+    }
+  }
+
   return (
     <>
       <h1>Usuarios</h1>
+      <div className="busqueda-usuarios">
+        <input
+          type="text"
+          placeholder="Buscar asesor por nombre..."
+          value={busqueda}
+          onChange={(e) => setBusqueda(e.target.value)}
+          className="input-busqueda"
+        />
+      </div>
+      {asesorSeleccionado && (
+        <div className="modal-registros">
+          <div className="modal-contenido">
+            <h2>Registros de {asesorSeleccionado.nombre}</h2>
+            <button className="boton" onClick={() => setAsesorSeleccionado(null)}>Cerrar</button>
+            {registrosAsesor.length === 0 ? (
+              <p className="vacio">Este asesor no tiene motos registradas.</p>
+            ) : (
+              <ul className="lista">
+                {registrosAsesor.map((m) => (
+                  <li key={m.id}>
+                    <div>
+                      <strong>{[m.marca, m.modelo].filter(Boolean).join(' ') || m.vin}</strong>
+                      <span>{m.vin} · {new Date(m.creado_en).toLocaleDateString('es-CO', { dateStyle: 'short' })}</span>
+                    </div>
+                    <Estado e={m.estado} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+      )}
       {maestro && (
       <form className="formulario" onSubmit={crear}>
         <fieldset><legend>Crear cuenta</legend>
@@ -88,18 +136,26 @@ export function Usuarios() {
       </form>
       )}
       <ul className="lista usuarios">
-        {filas.filter((f) => maestro || f.rol !== 'cliente').map((f) => (
-          <li key={f.id}><div><strong>{reordenarNombre(f.nombre)}</strong><span><strong>Usuario:</strong> {nombreRol(f)}{f.activo ? '' : ' · inactivo'}{conMarcas(f) && <><br /><strong>Marcas:</strong> {marcasTexto(f)}</>}</span></div>
-            {maestro && (
-              <div className="acciones-fila">
-                {(f.rol === 'operario' || (f.rol === 'admin' && !!f.marcas?.length)) && (
-                  <button className="boton" onClick={() => { setEditando(editando === f.id ? null : f.id); setMarcasEdicion(new Set(f.marcas ?? [])); }}>
-                    {editando === f.id ? 'Cerrar' : 'Editar marcas'}
-                  </button>
-                )}
-                {f.id !== usuario.id && <button className="boton" onClick={() => api.enviar('PATCH', `/usuarios/${f.id}`, { activo: !f.activo }).then(cargar)}>{f.activo ? 'Desactivar' : 'Activar'}</button>}
-              </div>
-            )}
+        {filas
+          .filter((f) => maestro || f.rol !== 'cliente')
+          .filter((f) => !busqueda || f.nombre.toLowerCase().includes(busqueda.toLowerCase()))
+          .map((f) => (
+          <li key={f.id}><div><strong>{f.nombre}</strong><span><strong>Usuario:</strong> {nombreRol(f)}{f.activo ? '' : ' · inactivo'}{conMarcas(f) && <><br /><strong>Marcas:</strong> {marcasTexto(f)}</>}</span></div>
+            <div className="acciones-fila">
+              {f.rol === 'operario' && (
+                <button className="boton boton-chico" onClick={() => verRegistros(f)}>Ver registros</button>
+              )}
+              {maestro && (
+                <>
+                  {(f.rol === 'operario' || (f.rol === 'admin' && !!f.marcas?.length)) && (
+                    <button className="boton" onClick={() => { setEditando(editando === f.id ? null : f.id); setMarcasEdicion(new Set(f.marcas ?? [])); }}>
+                      {editando === f.id ? 'Cerrar' : 'Editar marcas'}
+                    </button>
+                  )}
+                  {f.id !== usuario.id && <button className="boton" onClick={() => api.enviar('PATCH', `/usuarios/${f.id}`, { activo: !f.activo }).then(cargar)}>{f.activo ? 'Desactivar' : 'Activar'}</button>}
+                </>
+              )}
+            </div>
             {editando === f.id && (
               <div className="editor-marcas">
                 <Chips elegidas={marcasEdicion} alternar={alternarEn(setMarcasEdicion)} />
