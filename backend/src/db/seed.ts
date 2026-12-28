@@ -31,11 +31,18 @@ for (const [usuario, nombre, clave] of MAESTROS) {
     continue;
   }
   const correo = `${usuario}@sumoto.com.co`;
-  const [existe] = await q('SELECT 1 FROM usuarios WHERE email=$1', [correo]);
-  if (existe) continue;
   const partido = partir(nombre);
+  const hash = await bcrypt.hash(clave, 12);
+  // La variable de entorno manda: si la cuenta ya existe, su clave se sincroniza con ella
+  // en cada arranque — cambiar la variable en Railway y redesplegar restablece el acceso.
+  const [existe] = await q('SELECT 1 FROM usuarios WHERE email=$1', [correo]);
+  if (existe) {
+    await q('UPDATE usuarios SET password_hash=$2, activo=true WHERE email=$1', [correo, hash]);
+    console.log(`Superusuario verificado: ${usuario} (clave sincronizada con la variable de entorno)`);
+    continue;
+  }
   await q(`INSERT INTO usuarios (nombre,nombre_corto,email,password_hash,rol,concesionario_id) VALUES ($1,$2,$3,$4,$5,'admin',$6)`,
-    [partido.nombre, partido.corto, correo, await bcrypt.hash(clave, 12), c.id]);
+    [partido.nombre, partido.corto, correo, hash, c.id]);
   console.log(`Superusuario disponible: ${usuario}`);
 }
 
