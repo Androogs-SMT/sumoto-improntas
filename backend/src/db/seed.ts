@@ -41,7 +41,7 @@ for (const [usuario, nombre, clave] of MAESTROS) {
     console.log(`Superusuario verificado: ${usuario} (clave sincronizada con la variable de entorno)`);
     continue;
   }
-  await q(`INSERT INTO usuarios (nombre,nombre_corto,email,password_hash,rol,concesionario_id) VALUES ($1,$2,$3,$4,$5,'admin',$6)`,
+  await q(`INSERT INTO usuarios (nombre,nombre_corto,email,password_hash,rol,concesionario_id) VALUES ($1,$2,$3,$4,'admin',$5)`,
     [partido.nombre, partido.corto, correo, hash, c.id]);
   console.log(`Superusuario disponible: ${usuario}`);
 }
@@ -123,7 +123,7 @@ for (const [usuario, nombreCrudo, cedula, marcas] of ASESORES) {
     await q('UPDATE usuarios SET nombre=$1, nombre_corto=$3 WHERE email=$2 AND (nombre<>$1 OR nombre_corto IS DISTINCT FROM $3)', [nombre, correo, corto]);
     continue;
   }
-  await q(`INSERT INTO usuarios (nombre,nombre_corto,email,password_hash,rol,marcas,concesionario_id) VALUES ($1,$2,$3,$4,$5,'operario',$6,$7)`,
+  await q(`INSERT INTO usuarios (nombre,nombre_corto,email,password_hash,rol,marcas,concesionario_id) VALUES ($1,$2,$3,$4,'operario',$5,$6)`,
     [nombre, corto, correo, await bcrypt.hash(cedula, 12), marcas, c.id]);
 }
 console.log(`${ASESORES.length} asesores comerciales verificados (nombre.apellido, clave: su cédula).`);
@@ -145,7 +145,7 @@ for (const [usuario, nombreCrudo, cedula, marcas] of JEFES) {
     await q('UPDATE usuarios SET nombre=$1, nombre_corto=$3 WHERE email=$2 AND (nombre<>$1 OR nombre_corto IS DISTINCT FROM $3)', [nombre, correo, corto]);
     continue;
   }
-  await q(`INSERT INTO usuarios (nombre,nombre_corto,email,password_hash,rol,marcas,concesionario_id) VALUES ($1,$2,$3,$4,$5,'admin',$6,$7)`,
+  await q(`INSERT INTO usuarios (nombre,nombre_corto,email,password_hash,rol,marcas,concesionario_id) VALUES ($1,$2,$3,$4,'admin',$5,$6)`,
     [nombre, corto, correo, await bcrypt.hash(cedula, 12), marcas, c.id]);
 }
 console.log(`${JEFES.length} jefes comerciales verificados (admin de sus marcas, clave: su cédula).`);
