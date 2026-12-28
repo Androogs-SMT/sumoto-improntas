@@ -8,10 +8,11 @@ import { expandirMarcas } from '../lib/marcas';
 interface Lectura { numero: string; legible: boolean; confianza: number; problemas: string[] }
 interface Tomada { blob: Blob; lectura: Lectura | null; errorLectura?: string }
 
-const PASOS: { tipo: Tipo; nombre: string; ayuda: string }[] = [
-  { tipo: 'CHASIS', nombre: 'chasis', ayuda: 'Número de chasis: el estampado en las barras del marco. Limpie la zona; a 8–15 cm, de frente, con luz lateral.' },
-  { tipo: 'MOTOR', nombre: 'motor', ayuda: 'Número de motor (opcional): igual de cerca y de frente, evitando el brillo del metal.' },
-];
+// Enunciados cortos de la cámara: el modo activo lo indica este mismo texto y el botón de cambio.
+const DATOS: Record<Tipo, { nombre: string; ayuda: string }> = {
+  CHASIS: { nombre: 'chasis', ayuda: 'Chasis: estampado en las barras del marco. De frente, a 8–15 cm.' },
+  MOTOR: { nombre: 'motor', ayuda: 'Motor: estampado en el block. De frente, evitando el brillo.' },
+};
 
 // Catálogo completo del concesionario: lo usa el admin y los operarios sin marcas asignadas.
 // Un operario con marcas asignadas solo ve las suyas y no puede escribir otra.
@@ -25,7 +26,9 @@ export function NuevaMoto() {
   // inicio → camara → (leyendo) → confirmar → siguiente paso o formulario → listo
   const [paso, setPaso] = useState<'inicio' | 'camara' | 'leyendo' | 'confirmar' | 'formulario' | 'listo'>('inicio');
   const [creada, setCreada] = useState('');
-  const [actual, setActual] = useState(0); // índice en PASOS
+  // La cámara apunta al chasis por defecto; el botón de cambio avisa cuando la foto será del motor.
+  const [camaraTipo, setCamaraTipo] = useState<Tipo>('CHASIS');
+  const [ultima, setUltima] = useState<Tipo>('CHASIS'); // tipo de la foto que se está leyendo o confirmando
   const [tomadas, setTomadas] = useState<Partial<Record<Tipo, Tomada>>>({});
   const usuarioActual = sesion.leer()?.usuario;
   // Quien tenga marcas asignadas (asesor u jefe comercial) solo registra esas; el maestro no tiene restricción.
@@ -40,33 +43,36 @@ export function NuevaMoto() {
   const vinEditado = useRef(false);
   useEffect(() => { api.get<typeof clientes>('/usuarios').then((u: any[]) => setClientes(u.filter((x) => x.rol === 'cliente' && x.activo))).catch(() => {}); }, []);
 
-  const pasoActual = PASOS[actual];
-  const tomada = tomadas[pasoActual.tipo];
+  const tomada = tomadas[ultima];
   const urlFoto = useMemo(() => ((paso === 'confirmar' || paso === 'leyendo') && tomada) ? URL.createObjectURL(tomada.blob) : undefined, [paso, tomada]);
   useEffect(() => () => { if (urlFoto) URL.revokeObjectURL(urlFoto); }, [urlFoto]);
 
   async function alTomar(blob: Blob) {
-    // La foto queda guardada de una vez: se muestra de fondo mientras el OCR la lee.
-    setTomadas((t) => ({ ...t, [pasoActual.tipo]: { blob, lectura: null } }));
+    // La foto se guarda en el apartado que indica el modo de la cámara (chasis o motor).
+    const tipo = camaraTipo;
+    setUltima(tipo);
+    setTomadas((t) => ({ ...t, [tipo]: { blob, lectura: null } }));
     setPaso('leyendo'); setError('');
     const f = new FormData();
-    f.set('tipo', pasoActual.tipo); f.set('foto', blob, 'numero.jpg');
+    f.set('tipo', tipo); f.set('foto', blob, 'numero.jpg');
     let lectura: Lectura | null = null, errorLectura: string | undefined;
     try { lectura = await api.enviar<Lectura>('POST', '/motos/lectura', f); }
     catch (e) { errorLectura = (e as Error).message; }
-    setTomadas((t) => ({ ...t, [pasoActual.tipo]: { blob, lectura, errorLectura } }));
+    setTomadas((t) => ({ ...t, [tipo]: { blob, lectura, errorLectura } }));
     setPaso('confirmar');
   }
 
   function continuar() {
-    if (actual + 1 < PASOS.length) { setActual(actual + 1); setPaso('camara'); }
+    // Lo que falte manda: primero el chasis (obligatorio), luego el motor; con los dos se pasa al formulario.
+    if (!tomadas.CHASIS) { setCamaraTipo('CHASIS'); setPaso('camara'); }
+    else if (!tomadas.MOTOR) { setCamaraTipo('MOTOR'); setPaso('camara'); }
     else setPaso('formulario');
   }
 
   // El motor es opcional: el asesor puede seguir directo al formulario sin tomarle la foto.
   const omitirMotor = () => setPaso('formulario');
 
-  const repetir = () => { setTomadas((t) => ({ ...t, [pasoActual.tipo]: undefined })); setPaso('camara'); };
+  const repetir = () => { setTomadas((t) => ({ ...t, [ultima]: undefined })); setCamaraTipo(ultima); setPaso('camara'); };
 
   async function guardar(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault(); setError(''); setEnviando(true);
@@ -88,7 +94,8 @@ export function NuevaMoto() {
   // Reinicia el flujo completo para registrar la siguiente moto sin salir de la pantalla.
   // La cámara abre de inmediato: quien registra un lote no debe volver a encenderla por cada moto.
   function otra() {
-    setActual(0); setTomadas({}); setCreada(''); setError('');
+    setTomadas({}); setCreada(''); setError('');
+    setCamaraTipo('CHASIS');
     vinEditado.current = false; setMarcaSel(marcasUso[0]); setMarcaOtra('');
     setPaso('camara');
   }
@@ -100,30 +107,34 @@ export function NuevaMoto() {
     <>
       <h1>Registrar moto recibida</h1>
       {paso === 'leyendo' ? (
-        <div className="leyendo" role="dialog" aria-label={`Leyendo el número de ${pasoActual.nombre}`}>
+        <div className="leyendo" role="dialog" aria-label={`Leyendo el número de ${DATOS[ultima].nombre}`}>
           <div className="leyendo-foto">
-            {urlFoto && <img src={urlFoto} alt={`Foto del número de ${pasoActual.nombre} en proceso`} />}
+            {urlFoto && <img src={urlFoto} alt={`Foto del número de ${DATOS[ultima].nombre} en proceso`} />}
             <div className="leyendo-banda" aria-hidden="true" />
           </div>
           <div className="leyendo-caja">
             <span className="leyendo-spinner" aria-hidden="true" />
-            <strong>Leyendo el número de {pasoActual.nombre}…</strong>
+            <strong>Leyendo el número de {DATOS[ultima].nombre}…</strong>
             <p>La inteligencia artificial está transcribiendo el estampado. Suele tardar unos segundos.</p>
           </div>
         </div>
       ) : (
-        <Camara guia="numero" ayuda={pasoActual.ayuda} alCerrar={() => setPaso('inicio')} alTomar={alTomar} />
+        <Camara guia="numero" ayuda={DATOS[camaraTipo].ayuda} tipo={camaraTipo} alCambiarTipo={setCamaraTipo} alCerrar={() => setPaso('inicio')} alTomar={alTomar} />
       )}
     </>
   );
 
   if (paso === 'confirmar' && tomada) {
+    // La foto recién tomada ya está en `tomadas`: lo que falte define el siguiente paso.
+    const faltaChasis = !tomadas.CHASIS;
+    const faltaMotor = !tomadas.MOTOR;
+    const puedeOmitirMotor = !faltaChasis && faltaMotor;
     return (
       <>
         <h1>Registrar moto recibida</h1>
         <section className="impronta">
-          <header><h2>Foto del número de {pasoActual.nombre}</h2></header>
-          {urlFoto && <div className="fotos"><a href={urlFoto} target="_blank" rel="noreferrer"><img src={urlFoto} alt={`Número de ${pasoActual.nombre}`} /></a></div>}
+          <header><h2>Foto del número de {DATOS[ultima].nombre}</h2></header>
+          {urlFoto && <div className="fotos"><a href={urlFoto} target="_blank" rel="noreferrer"><img src={urlFoto} alt={`Número de ${DATOS[ultima].nombre}`} /></a></div>}
           {tomada.lectura?.problemas.length ? <p className="error">{tomada.lectura.problemas.join(' ')} Conviene repetirla.</p> : null}
           {tomada.lectura && !tomada.lectura.problemas.length && (
             tomada.lectura.legible
@@ -132,8 +143,10 @@ export function NuevaMoto() {
           )}
           {tomada.errorLectura && <p className="aviso">No se pudo leer en este momento ({tomada.errorLectura}). Puede continuar y digitar el número a mano.</p>}
           <div className="acciones">
-            {actual + 1 < PASOS.length && <button className="boton principal" onClick={omitirMotor}>Usarla y omitir el motor</button>}
-            <button className={`boton ${actual + 1 < PASOS.length ? '' : 'principal'}`} onClick={continuar}>{actual + 1 < PASOS.length ? 'Usarla y fotografiar el motor' : 'Usarla y continuar'}</button>
+            {puedeOmitirMotor && <button className="boton principal" onClick={omitirMotor}>Usarla y omitir el motor</button>}
+            <button className={`boton ${puedeOmitirMotor ? '' : 'principal'}`} onClick={continuar}>
+              {faltaChasis ? 'Usarla y fotografiar el chasis' : faltaMotor ? 'Usarla y fotografiar el motor' : 'Usarla y continuar'}
+            </button>
             <button className="boton" onClick={repetir}>Repetir foto</button>
           </div>
         </section>
@@ -179,7 +192,7 @@ export function NuevaMoto() {
           {error && <p className="error" role="alert">{error}</p>}
           <div className="acciones">
             <button className="boton principal" disabled={enviando}>{enviando ? 'Registrando…' : 'Confirmar y registrar'}</button>
-            <button type="button" className="boton" onClick={() => { vinEditado.current = false; setActual(0); setTomadas({}); setPaso('camara'); }}>Volver a tomar las fotos</button>
+            <button type="button" className="boton" onClick={() => { vinEditado.current = false; setCamaraTipo('CHASIS'); setTomadas({}); setPaso('camara'); }}>Volver a tomar las fotos</button>
           </div>
         </form>
       </>

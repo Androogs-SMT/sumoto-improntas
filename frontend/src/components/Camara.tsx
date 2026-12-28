@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
+import type { Tipo } from '../lib/api';
 
-/** Cámara con recuadro guía. Si el navegador no la permite, usa la cámara nativa del teléfono. */
-export function Camara({ guia, ayuda, alTomar, alCerrar }: { guia: 'numero' | 'contexto'; ayuda: string; alTomar: (b: Blob) => void; alCerrar: () => void }) {
+/** Cámara con recuadro guía. Si el navegador no la permite, usa la cámara nativa del teléfono.
+    Con tipo y alCambiarTipo muestra el botón que avisa al sistema si la foto es del motor o del chasis. */
+export function Camara({ guia, ayuda, alTomar, alCerrar, tipo, alCambiarTipo }: { guia: 'numero' | 'contexto'; ayuda: string; alTomar: (b: Blob) => void; alCerrar: () => void; tipo?: Tipo; alCambiarTipo?: (t: Tipo) => void }) {
   const video = useRef<HTMLVideoElement>(null);
   const [lista, setLista] = useState(false);
   const [sinCamara, setSinCamara] = useState(false);
@@ -35,7 +37,17 @@ export function Camara({ guia, ayuda, alTomar, alCerrar }: { guia: 'numero' | 'c
 
   return (
     <div className="camara" role="dialog" aria-modal="true" aria-label="Cámara">
-      <header><p>{ayuda}</p><button className="boton claro" onClick={alCerrar}>Cancelar</button></header>
+      <header>
+        <p>{ayuda}</p>
+        <div className="camara-opciones">
+          {tipo && alCambiarTipo && (
+            <button type="button" className="boton claro camara-tipo" onClick={() => alCambiarTipo(tipo === 'CHASIS' ? 'MOTOR' : 'CHASIS')}>
+              {tipo === 'CHASIS' ? 'MOTOR' : 'CHASIS'}
+            </button>
+          )}
+          <button type="button" className="boton claro" onClick={alCerrar}>Cancelar</button>
+        </div>
+      </header>
       {sinCamara ? (
         <div className="camara-alterna">
           <p>No se pudo abrir la cámara aquí. Use la cámara del teléfono o elija una foto.</p>
