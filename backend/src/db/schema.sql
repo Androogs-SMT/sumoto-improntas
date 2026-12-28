@@ -85,6 +85,10 @@ ALTER TABLE motocicletas ALTER COLUMN factura_numero DROP NOT NULL;
 
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS marcas text[] NOT NULL DEFAULT '{}';
 
+-- Nombre corto para las filas de la página de Motos: nombres + primer apellido.
+-- Lo llena el seed (que sabe el corte exacto de cada persona); quien no lo tenga muestra el completo.
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS nombre_corto text;
+
 -- Migración: jefe_id para alcance por jefe comercial (opcional, para asesores)
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS jefe_id uuid REFERENCES usuarios(id);
 

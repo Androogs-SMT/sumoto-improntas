@@ -79,7 +79,7 @@ export function Motos() {
         </label>
       )}
       <Link to={`/motos/${m.id}`}>
-        <div><strong>{[m.marca, m.modelo].filter(Boolean).join(' ') || m.vin}</strong><span>{[m.color, m.factura_numero && `factura ${m.factura_numero}`].filter(Boolean).join(', ')}</span><span className="quien">{new Date(m.creado_en).toLocaleDateString('es-CO', { dateStyle: 'short' })}{m.operario_nombre ? ` · ${m.operario_nombre}` : ''}</span></div>
+        <div><strong>{[m.marca, m.modelo].filter(Boolean).join(' ') || m.vin}</strong><span>{[m.color, m.factura_numero && `factura ${m.factura_numero}`].filter(Boolean).join(', ')}</span><span className="quien">{new Date(m.creado_en).toLocaleDateString('es-CO', { dateStyle: 'short' })}{(m.operario_nombre_corto || m.operario_nombre) ? ` · ${m.operario_nombre_corto || m.operario_nombre}` : ''}</span></div>
         <Grabado valor={m.vin} />
         <div className="lista-estado"><Estado e={m.estado} /><span>{m.aprobadas} de 2 aprobadas</span></div>
       </Link>

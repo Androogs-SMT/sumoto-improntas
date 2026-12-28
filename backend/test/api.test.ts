@@ -227,6 +227,24 @@ test('el listado dice quién registró cada moto y cuándo', async () => {
   }
 });
 
+test('el listado trae el nombre corto del asesor para las filas de Motos', async () => {
+  // El corto lo llena el seed sabiendo el corte exacto de cada persona (nombres + primer apellido);
+  // el completo sigue intacto en la misma fila para los demás usos, y quien no tenga corto queda en null.
+  const hash = await bcrypt.hash(clave, 4);
+  const [c] = await q('SELECT id FROM concesionarios LIMIT 1');
+  await q("INSERT INTO usuarios (nombre,nombre_corto,email,password_hash,rol,marcas,concesionario_id) VALUES ('Zamora Isabel Testero Murillo','Zamora Isabel Testero','opcorto@t.co',$1,'operario','{}',$2)", [hash, c.id]);
+  tok.opcorto = (await request(app).post('/api/auth/login').send({ email: 'opcorto@t.co', password: clave })).body.token;
+  const r = await registrar('opcorto', { extra: { vin: 'CORTOVIN12345678', numero_chasis: 'CHCORTO0001', marca: 'Bajaj' } });
+  assert.equal(r.status, 201, r.text);
+  const fila = (await api('opcorto').get('/api/motos')).body.find((m: { id: string }) => m.id === r.body.id);
+  assert.equal(fila.operario_nombre_corto, 'Zamora Isabel Testero', 'el corto viene en la fila');
+  assert.equal(fila.operario_nombre, 'Zamora Isabel Testero Murillo', 'el completo sigue intacto');
+  // El operario sin corto definido lo trae en null: la interfaz cae al completo.
+  const listaAdmin = (await api('admin').get('/api/motos')).body;
+  const sinCorto = listaAdmin.find((m: { operario_nombre: string }) => m.operario_nombre === 'op1');
+  assert.ok(!sinCorto?.operario_nombre_corto, 'sin corto definido llega null/vacío');
+});
+
 test('edición de datos: el dueño edita su moto, otro operario no la alcanza', async () => {
   const r = await registrar('op1', { extra: { vin: 'EDITVIN1234567890', numero_chasis: 'CHEDIT001AA', factura_numero: 'F-ED' } });
   assert.equal(r.status, 201, r.text);

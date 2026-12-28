@@ -58,7 +58,7 @@ async function recalcular(c: pg.PoolClient, moto: string, usuario: string) {
 
 motos.get('/', async (req, res) => {
   const a = await alcance(req.usuario);
-  let sql = `SELECT m.id,m.vin,m.marca,m.modelo,m.color,m.placa,m.estado,m.factura_numero,m.creado_en,o.nombre AS operario_nombre,
+  let sql = `SELECT m.id,m.vin,m.marca,m.modelo,m.color,m.placa,m.estado,m.factura_numero,m.creado_en,o.nombre AS operario_nombre,o.nombre_corto AS operario_nombre_corto,
       (SELECT count(*)::int FROM improntas i WHERE i.motocicleta_id=m.id AND i.vigente AND i.calidad='APROBADA' AND NOT i.discrepancia) AS aprobadas
     FROM motocicletas m JOIN usuarios o ON o.id=m.operario_id WHERE ${a.sql}`;
   const p = [...a.p];

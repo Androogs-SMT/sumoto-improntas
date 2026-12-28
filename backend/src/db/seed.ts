@@ -7,9 +7,6 @@ if (!email || clave.length < 10) throw new Error('Defina ADMIN_EMAIL y ADMIN_PAS
 
 const [c] = await q(`INSERT INTO concesionarios (nombre) VALUES ('SUMOTO S.A.')
   ON CONFLICT (nombre) DO UPDATE SET nombre = EXCLUDED.nombre RETURNING id`);
-await q(`INSERT INTO usuarios (nombre,email,password_hash,rol,concesionario_id)
-  VALUES ('Administrador',$1,$2,'admin',$3) ON CONFLICT (email) DO NOTHING`, [email, await bcrypt.hash(clave, 12), c.id]);
-console.log(`Administrador disponible: ${email}`);
 
 // Superusuarios maestros: administradores sin marcas — lo ven todo y gestionan los usuarios.
 // Las claves NO van en el código fuente: se toman de variables de entorno en Railway
@@ -19,6 +16,15 @@ const MAESTROS: [string, string, string | undefined][] = [
   ['yolanda.rojas', 'Yolanda Rojas', process.env.YOLANDA_PASSWORD],
   ['karen.amezquita', 'Karen Amezquita', process.env.KAREN_PASSWORD],
 ];
+// El nombre puede traer una marca '|' justo después del primer apellido: separa lo que se muestra
+// en las filas de Motos (nombres + primer apellido) del nombre completo, que sigue mandando en
+// Usuarios, Mi cuenta, el Excel y el cotejo. Sin marca, el corto es el completo (un solo apellido).
+const partir = (n: string) => {
+  const i = n.indexOf('|');
+  if (i < 0) return { nombre: n, corto: n };
+  return { nombre: n.replace('|', ' '), corto: n.slice(0, i).trim() };
+};
+
 for (const [usuario, nombre, clave] of MAESTROS) {
   if (!clave) {
     console.warn(`Sin clave de entorno para ${usuario}: el superusuario no se siembra.`);
@@ -27,9 +33,25 @@ for (const [usuario, nombre, clave] of MAESTROS) {
   const correo = `${usuario}@sumoto.com.co`;
   const [existe] = await q('SELECT 1 FROM usuarios WHERE email=$1', [correo]);
   if (existe) continue;
-  await q(`INSERT INTO usuarios (nombre,email,password_hash,rol,concesionario_id) VALUES ($1,$2,$3,'admin',$4)`,
-    [nombre, correo, await bcrypt.hash(clave, 12), c.id]);
+  const partido = partir(nombre);
+  await q(`INSERT INTO usuarios (nombre,nombre_corto,email,password_hash,rol,concesionario_id) VALUES ($1,$2,$3,$4,$5,'admin',$6)`,
+    [partido.nombre, partido.corto, correo, await bcrypt.hash(clave, 12), c.id]);
   console.log(`Superusuario disponible: ${usuario}`);
+}
+
+// El administrador inicial es solo la puerta de arranque: nace cuando todavía no hay ningún
+// maestro. Si ya existe un administrador sin marcas (admin.master u otro), no se siembra —
+// así no resucita en cada arranque una vez reemplazado.
+const maestroExiste = async () => {
+  const [m] = await q("SELECT 1 FROM usuarios WHERE rol='admin' AND marcas='{}' AND email<>$1 AND activo LIMIT 1", [email]);
+  return !!m;
+};
+if (await maestroExiste()) {
+  console.log('Ya hay un administrador maestro: el administrador inicial no se siembra.');
+} else {
+  await q(`INSERT INTO usuarios (nombre,email,password_hash,rol,concesionario_id)
+    VALUES ('Administrador',$1,$2,'admin',$3) ON CONFLICT (email) DO NOTHING`, [email, await bcrypt.hash(clave, 12), c.id]);
+  console.log(`Administrador disponible: ${email}`);
 }
 
 // Asesores comerciales: cada uno entra con su usuario nombre.apellido y la cédula como clave inicial,
@@ -40,82 +62,84 @@ for (const [usuario, nombre, clave] of MAESTROS) {
 // de los que ya existen: esta lista es la fuente de verdad.
 const ASESORES: [string, string, string, string[]][] = [
   ['alejandra.amezquita', 'Maira Alejandra Amezquita', '1192800537', ['Suzuki Cali']],
-  ['alejandra.arcila', 'Alejandra Arcila Arango', '1113670027', ['Suzuki']],
-  ['alethza.ramirez', 'Alethza Ramirez Hoyos', '1114623390', ['Bajaj']],
-  ['angelica.ulcue', 'Angelica Maria Ulcue Sanchez', '1107512071', ['Auteco']],
-  ['claudia.calle', 'Claudia Lorena Calle Orjuela', '1113622073', ['AKT']],
-  ['claudia.serna', 'Claudia Yasmin Serna Alvarez', '67018103', ['Suzuki Cali']],
-  ['cynthia.garcia', 'Cynthia Antonella Garcia Varela', '1007700377', ['Suzuki']],
-  ['daniel.forero', 'Daniel Felipe Forero Robayo', '1112389235', ['Hero', 'Fratelli']],
-  ['daniela.pena', 'Daniela Peña Lopez', '1113680899', ['Suzuki']],
-  ['daniela.vargas', 'Daniela Alejandra Vargas Novoa', '1052094947', ['Hero', 'Fratelli']],
-  ['diana.pineda', 'Diana Pineda Cardona', '66906626', ['AKT']],
-  ['diana.sanchez', 'Diana Marcela Sanchez Quesada', '1112223490', ['Suzuki']],
-  ['eduardo.polo', 'Eduardo Luis Polo Valencia', '1081797805', ['AKT']],
-  ['francis.murillo', 'Francis Cristina Murillo Nieves', '1107068271', ['Suzuki']],
-  ['fredy.getial', 'Fredy Enrique Getial Guerron', '1112222419', ['AKT']],
-  ['gina.alzate', 'Gina Vansessa Alzate Cardona', '1143855802', ['Bajaj']],
-  ['helen.campo', 'Helen Julieth Campo Bastidas', '1144092905', ['Suzuki Cali']],
-  ['jackelinne.delgado', 'Jackelinne Delgado Aristizabal', '67017403', ['Hero', 'Fratelli']],
-  ['jaiver.cano', 'Jaiver Cano Cardenas', '1192780302', ['AKT']],
-  ['javier.bravo', 'Javier Jose Bravo Ardiles', '5141926', ['Suzuki']],
-  ['jenny.velasquez', 'Jenny Marcela Velasquez Maya', '1114896043', ['Honda']],
-  ['jessica.rodriguez', 'Jessica Alexandra Rodriguez Parra', '1112219625', ['Suzuki']],
-  ['jhon.rosero', 'Jhon Anderson Rosero Morales', '1113539265', ['Suzuki']],
-  ['jose.salazar', 'Jose Antonio Salazar Henao', '94323621', ['Hero', 'Fratelli']],
-  ['juliana.duran', 'Juliana Duran Ordoñez', '1192811503', ['Hero', 'Fratelli']],
-  ['kerlin.riascos', 'Kerlin Yuliana Riascos Pizarro', '1006217193', ['Suzuki']],
-  ['laura.marin', 'Laura Maria Marin Guzman', '1115083176', ['AKT']],
-  ['leydi.marulanda', 'Leydi Jovanna Marulanda Martinez', '31582897', ['Auteco']],
-  ['luisa.jaramillo', 'Luisa Fernanda Jaramillo Mora', '1113669806', ['Bajaj']],
-  ['magali.escobar', 'Magali Escobar Villamil', '1114835617', ['Suzuki']],
-  ['magda.garcia', 'Magda Yuliet Garcia Jaramillo', '66782057', ['AKT']],
-  ['maria.ospina', 'Maria de los Angeles Ospina Cuellar', '1113658906', ['Hero', 'Fratelli']],
-  ['maria.pineda', 'Maria Vanessa Pineda Chamorro', '1113658768', ['AKT']],
-  ['maryuri.lopez', 'Maryuri Lopez Alegria', '1130658033', ['AKT']],
-  ['milton.zapata', 'Milton Alberto Zapata Guerrero', '1144056688', ['Suzuki Cali']],
-  ['nasly.hoyos', 'Nasly Amparo Hoyos Lasso', '1113514192', ['AKT']],
-  ['octavio.quintero', 'Octavio Felipe Quintero Ospina', '14699943', ['AKT']],
-  ['ronaldo.ayala', 'Ronaldo Ayala Perdomo', '1006331482', ['Suzuki']],
-  ['sandra.ospina', 'Sandra Lorena Ospina Martinez', '66658716', ['Suzuki']],
-  ['steven.hernandez', 'Steven Andres Hernandez Arroyo', '1113656022', ['AKT']],
-  ['tatianna.rojas', 'Tatianna Rojas Mora', '1130679688', ['Bajaj']],
-  ['valeria.villalobos', 'Valeria Villalobos Caicedo', '1113639537', ['AKT']],
-  ['victoria.soto', 'Victoria Soto Diago', '1114900044', ['Honda']],
-  ['yurani.perea', 'Yurani Perea Guerrero', '66661453', ['AKT']],
-  ['yuri.carvajal', 'Yuri Tatiana Carvajal Muñoz', '1061796473', ['Suzuki']],
-  ['zamira.montenegro', 'Zamira Isabel Montenegro Murillo', '1113661825', ['Bajaj']],
+  ['alejandra.arcila', 'Alejandra Arcila|Arango', '1113670027', ['Suzuki']],
+  ['alethza.ramirez', 'Alethza Ramirez|Hoyos', '1114623390', ['Bajaj']],
+  ['angelica.ulcue', 'Angelica Maria Ulcue|Sanchez', '1107512071', ['Auteco']],
+  ['claudia.calle', 'Claudia Lorena Calle|Orjuela', '1113622073', ['AKT']],
+  ['claudia.serna', 'Claudia Yasmin Serna|Alvarez', '67018103', ['Suzuki Cali']],
+  ['cynthia.garcia', 'Cynthia Antonella Garcia|Varela', '1007700377', ['Suzuki']],
+  ['daniel.forero', 'Daniel Felipe Forero|Robayo', '1112389235', ['Hero', 'Fratelli']],
+  ['daniela.pena', 'Daniela Peña|Lopez', '1113680899', ['Suzuki']],
+  ['daniela.vargas', 'Daniela Alejandra Vargas|Novoa', '1052094947', ['Hero', 'Fratelli']],
+  ['diana.pineda', 'Diana Pineda|Cardona', '66906626', ['AKT']],
+  ['diana.sanchez', 'Diana Marcela Sanchez|Quesada', '1112223490', ['Suzuki']],
+  ['eduardo.polo', 'Eduardo Luis Polo|Valencia', '1081797805', ['AKT']],
+  ['francis.murillo', 'Francis Cristina Murillo|Nieves', '1107068271', ['Suzuki']],
+  ['fredy.getial', 'Fredy Enrique Getial|Guerron', '1112222419', ['AKT']],
+  ['gina.alzate', 'Gina Vansessa Alzate|Cardona', '1143855802', ['Bajaj']],
+  ['helen.campo', 'Helen Julieth Campo|Bastidas', '1144092905', ['Suzuki Cali']],
+  ['jackelinne.delgado', 'Jackelinne Delgado|Aristizabal', '67017403', ['Hero', 'Fratelli']],
+  ['jaiver.cano', 'Jaiver Cano|Cardenas', '1192780302', ['AKT']],
+  ['javier.bravo', 'Javier Jose Bravo|Ardiles', '5141926', ['Suzuki']],
+  ['jenny.velasquez', 'Jenny Marcela Velasquez|Maya', '1114896043', ['Honda']],
+  ['jessica.rodriguez', 'Jessica Alexandra Rodriguez|Parra', '1112219625', ['Suzuki']],
+  ['jhon.rosero', 'Jhon Anderson Rosero|Morales', '1113539265', ['Suzuki']],
+  ['jose.salazar', 'Jose Antonio Salazar|Henao', '94323621', ['Hero', 'Fratelli']],
+  ['juliana.duran', 'Juliana Duran|Ordoñez', '1192811503', ['Hero', 'Fratelli']],
+  ['kerlin.riascos', 'Kerlin Yuliana Riascos|Pizarro', '1006217193', ['Suzuki']],
+  ['laura.marin', 'Laura Maria Marin|Guzman', '1115083176', ['AKT']],
+  ['leydi.marulanda', 'Leydi Jovanna Marulanda|Martinez', '31582897', ['Auteco']],
+  ['luisa.jaramillo', 'Luisa Fernanda Jaramillo|Mora', '1113669806', ['Bajaj']],
+  ['magali.escobar', 'Magali Escobar|Villamil', '1114835617', ['Suzuki']],
+  ['magda.garcia', 'Magda Yuliet Garcia|Jaramillo', '66782057', ['AKT']],
+  ['maria.ospina', 'Maria de los Angeles Ospina|Cuellar', '1113658906', ['Hero', 'Fratelli']],
+  ['maria.pineda', 'Maria Vanessa Pineda|Chamorro', '1113658768', ['AKT']],
+  ['maryuri.lopez', 'Maryuri Lopez|Alegria', '1130658033', ['AKT']],
+  ['milton.zapata', 'Milton Alberto Zapata|Guerrero', '1144056688', ['Suzuki Cali']],
+  ['nasly.hoyos', 'Nasly Amparo Hoyos|Lasso', '1113514192', ['AKT']],
+  ['octavio.quintero', 'Octavio Felipe Quintero|Ospina', '14699943', ['AKT']],
+  ['ronaldo.ayala', 'Ronaldo Ayala|Perdomo', '1006331482', ['Suzuki']],
+  ['sandra.ospina', 'Sandra Lorena Ospina|Martinez', '66658716', ['Suzuki']],
+  ['steven.hernandez', 'Steven Andres Hernandez|Arroyo', '1113656022', ['AKT']],
+  ['tatianna.rojas', 'Tatianna Rojas|Mora', '1130679688', ['Bajaj']],
+  ['valeria.villalobos', 'Valeria Villalobos|Caicedo', '1113639537', ['AKT']],
+  ['victoria.soto', 'Victoria Soto|Diago', '1114900044', ['Honda']],
+  ['yurani.perea', 'Yurani Perea|Guerrero', '66661453', ['AKT']],
+  ['yuri.carvajal', 'Yuri Tatiana Carvajal|Muñoz', '1061796473', ['Suzuki']],
+  ['zamira.montenegro', 'Zamira Isabel Montenegro|Murillo', '1113661825', ['Bajaj']],
 ];
-for (const [usuario, nombre, cedula, marcas] of ASESORES) {
+for (const [usuario, nombreCrudo, cedula, marcas] of ASESORES) {
+  const { nombre, corto } = partir(nombreCrudo);
   const correo = `${usuario}@sumoto.com.co`;
   const [existe] = await q('SELECT 1 FROM usuarios WHERE email=$1', [correo]);
   if (existe) {
-    await q('UPDATE usuarios SET nombre=$1 WHERE email=$2 AND nombre<>$1', [nombre, correo]);
+    await q('UPDATE usuarios SET nombre=$1, nombre_corto=$3 WHERE email=$2 AND (nombre<>$1 OR nombre_corto IS DISTINCT FROM $3)', [nombre, correo, corto]);
     continue;
   }
-  await q(`INSERT INTO usuarios (nombre,email,password_hash,rol,marcas,concesionario_id) VALUES ($1,$2,$3,'operario',$4,$5)`,
-    [nombre, correo, await bcrypt.hash(cedula, 12), marcas, c.id]);
+  await q(`INSERT INTO usuarios (nombre,nombre_corto,email,password_hash,rol,marcas,concesionario_id) VALUES ($1,$2,$3,$4,$5,'operario',$6,$7)`,
+    [nombre, corto, correo, await bcrypt.hash(cedula, 12), marcas, c.id]);
 }
 console.log(`${ASESORES.length} asesores comerciales verificados (nombre.apellido, clave: su cédula).`);
 
 // Jefes comerciales: administran el inventario de las marcas de su jefatura (verificar, cotejar, exportar),
 // sin gestión de usuarios. Las marcas cubren las de los asesores de su centro de trabajo.
 const JEFES: [string, string, string, string[]][] = [
-  ['diana.castillo', 'Diana Mercedes Castillo Londoño', '1116250963', ['Suzuki Cali']],
-  ['jefferson.diaz', 'Jefferson Diaz Martinez', '1144141364', ['Hero', 'Fratelli']],
-  ['katherine.cuevas', 'Katherine Cuevas Morales', '1113689454', ['Suzuki']],
-  ['luis.benitez', 'Luis Felipe Benitez Rondon', '1116246691', ['Auteco', 'Bajaj', 'Honda']],
-  ['miller.solarte', 'Miller Orlando Solarte Ibarra', '14696449', ['AKT']],
+  ['diana.castillo', 'Diana Mercedes Castillo|Londoño', '1116250963', ['Suzuki Cali']],
+  ['jefferson.diaz', 'Jefferson Diaz|Martinez', '1144141364', ['Hero', 'Fratelli']],
+  ['katherine.cuevas', 'Katherine Cuevas|Morales', '1113689454', ['Suzuki']],
+  ['luis.benitez', 'Luis Felipe Benitez|Rondon', '1116246691', ['Auteco', 'Bajaj', 'Honda']],
+  ['miller.solarte', 'Miller Orlando Solarte|Ibarra', '14696449', ['AKT']],
 ];
-for (const [usuario, nombre, cedula, marcas] of JEFES) {
+for (const [usuario, nombreCrudo, cedula, marcas] of JEFES) {
+  const { nombre, corto } = partir(nombreCrudo);
   const correo = `${usuario}@sumoto.com.co`;
   const [existe] = await q('SELECT 1 FROM usuarios WHERE email=$1', [correo]);
   if (existe) {
-    await q('UPDATE usuarios SET nombre=$1 WHERE email=$2 AND nombre<>$1', [nombre, correo]);
+    await q('UPDATE usuarios SET nombre=$1, nombre_corto=$3 WHERE email=$2 AND (nombre<>$1 OR nombre_corto IS DISTINCT FROM $3)', [nombre, correo, corto]);
     continue;
   }
-  await q(`INSERT INTO usuarios (nombre,email,password_hash,rol,marcas,concesionario_id) VALUES ($1,$2,$3,'admin',$4,$5)`,
-    [nombre, correo, await bcrypt.hash(cedula, 12), marcas, c.id]);
+  await q(`INSERT INTO usuarios (nombre,nombre_corto,email,password_hash,rol,marcas,concesionario_id) VALUES ($1,$2,$3,$4,$5,'admin',$6,$7)`,
+    [nombre, corto, correo, await bcrypt.hash(cedula, 12), marcas, c.id]);
 }
 console.log(`${JEFES.length} jefes comerciales verificados (admin de sus marcas, clave: su cédula).`);
 
@@ -156,6 +180,19 @@ if (suzukiCali.length) {
   await q(`UPDATE motocicletas SET marca='Suzuki Cali' WHERE lower(trim(marca))='suzuki' AND operario_id IN (SELECT id FROM usuarios WHERE email=ANY($1))`, [equipoCali]);
   await q('UPDATE usuarios SET jefe_id=NULL WHERE jefe_id IS NOT NULL');
   console.log('Corrección aplicada: equipo de Cali clasificado como Suzuki Cali; asignaciones de jefatura retiradas.');
+}
+
+// Retiro del administrador inicial una vez hay maestro: si no tiene rastro propio (motos,
+// capturas o validaciones a su nombre) se borra de las tablas; si lo tiene queda desactivado,
+// porque borrarlo rompería la trazabilidad de lo que registró o validó.
+if (await maestroExiste()) {
+  await q(`DELETE FROM usuarios u WHERE u.email=$1
+    AND NOT EXISTS (SELECT 1 FROM motocicletas m WHERE m.operario_id = u.id)
+    AND NOT EXISTS (SELECT 1 FROM motocicletas m WHERE m.cliente_id = u.id)
+    AND NOT EXISTS (SELECT 1 FROM improntas i WHERE i.usuario_id = u.id)
+    AND NOT EXISTS (SELECT 1 FROM improntas_historial h WHERE h.usuario_id = u.id)
+    AND NOT EXISTS (SELECT 1 FROM usuarios x WHERE x.jefe_id = u.id)`, [email]);
+  await q('UPDATE usuarios SET activo=false WHERE email=$1', [email]);
 }
 
 // Las cuentas genéricas del arranque se borran: el registro ya es personal por asesor.
