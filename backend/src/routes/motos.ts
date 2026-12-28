@@ -320,7 +320,7 @@ motos.post('/cotejar', permitir('admin', 'operario'), subirExcel.array('archivos
   for (const f of leidas) if (!vistos.has(f.chasis)) vistos.set(f.chasis, f);
 
   const a = await alcance(req.usuario);
-  let sqlRegistradas = `SELECT m.numero_chasis,m.modelo,m.vin,m.creado_en,o.nombre AS operario_nombre
+  let sqlRegistradas = `SELECT m.numero_chasis,m.modelo,m.vin,m.creado_en,m.estado,o.nombre AS operario_nombre
     FROM motocicletas m JOIN usuarios o ON o.id=m.operario_id WHERE ${a.sql}`;
   const pRegistradas = [...a.p];
   if (marca) {
@@ -329,10 +329,10 @@ motos.post('/cotejar', permitir('admin', 'operario'), subirExcel.array('archivos
     sqlRegistradas += ` AND lower(trim(m.marca)) = ANY($${pRegistradas.length}::text[])`;
   }
   const registradas = await q(sqlRegistradas, pRegistradas);
-  const enSistema = new Map<string, { modelo: string; vin: string; operario: string; fecha: string }>();
+  const enSistema = new Map<string, { modelo: string; vin: string; operario: string; fecha: string; estado: string }>();
   for (const m of registradas) {
     const n = normalizar(m.numero_chasis ?? '');
-    if (n && !enSistema.has(n)) enSistema.set(n, { modelo: m.modelo ?? '', vin: m.vin, operario: m.operario_nombre, fecha: fechaExcel(m.creado_en) });
+    if (n && !enSistema.has(n)) enSistema.set(n, { modelo: m.modelo ?? '', vin: m.vin, operario: m.operario_nombre, fecha: fechaExcel(m.creado_en), estado: m.estado });
   }
 
   const faltanEnSistema: { chasis: string; modelo: string; archivo: string }[] = [];
@@ -355,15 +355,20 @@ motos.post('/cotejar', permitir('admin', 'operario'), subirExcel.array('archivos
     }
     if (!parecido) faltanEnSistema.push({ chasis, modelo: f.modelo, archivo: f.archivo });
   }
-  const faltanEnArchivo = [...enSistema.entries()]
-    .filter(([c]) => !vistos.has(c))
-    .map(([chasis, m]) => ({ chasis, ...m }));
+  // Lo registrado que no sale en el anexo se reparte por la evidencia física, que es lo que manda:
+  // - faltanEnArchivo: nadie la verificó en el patio y el anexo tampoco la respalda — máxima
+  //   prioridad, hay que salir a buscarla.
+  // - verificadasSinAnexo: el jefe ya la validó físicamente en la aplicación, así que la moto
+  //   está; lo que falla es el papel del anexo — observación leve, después de las urgentes.
+  const faltantes = [...enSistema.entries()].filter(([c]) => !vistos.has(c));
+  const faltanEnArchivo = faltantes.filter(([, m]) => m.estado !== 'VALIDADAS').map(([chasis, m]) => ({ chasis, ...m }));
+  const verificadasSinAnexo = faltantes.filter(([, m]) => m.estado === 'VALIDADAS').map(([chasis, m]) => ({ chasis, ...m }));
 
   res.json({
     archivos: archivos.length, filasLeidas: leidas.length,
     enArchivo: vistos.size, enSistema: enSistema.size,
     coinciden: vistos.size - faltanEnSistema.length - parecidos.length,
-    faltanEnSistema, faltanEnArchivo, noCoinciden, parecidos,
+    faltanEnSistema, faltanEnArchivo, verificadasSinAnexo, noCoinciden, parecidos,
   });
 });
 

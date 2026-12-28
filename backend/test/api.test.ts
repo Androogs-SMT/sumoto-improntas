@@ -507,6 +507,41 @@ test('submarcas de Auteco: la marca madre cubre TVS, Zontes, Ceronte, Victory y 
   assert.ok(!cruceTvs.body.faltanEnArchivo.some((f: { chasis: string }) => f.chasis === 'CHVIC0000001'), 'el cruce TVS no jala la Victory');
 });
 
+test('cotejo: la verificación física manda — sin verificar y sin anexo es lo urgente; validada sin anexo es observación leve', async () => {
+  // La evidencia principal es la del programa y dentro de ella la verificación física:
+  // una moto validada por el jefe en la aplicación está confirmada en el patio, así que si
+  // el anexo no la trae el problema es del papel. En cambio una que nadie verificó y el anexo
+  // tampoco respalda es la de máxima prioridad: hay que salir a buscarla.
+  const ExcelJS = (await import('exceljs')).default;
+  const sinVerificar = await registrar('op1', { extra: { vin: 'PRIONV1234567801', numero_chasis: 'CHPRIOINV001' } });
+  assert.equal(sinVerificar.status, 201, sinVerificar.text);
+  const validadaFuera = await registrar('op1', { extra: { vin: 'PRIOVAL1234567802', numero_chasis: 'CHPRIOVAL002' } });
+  assert.equal(validadaFuera.status, 201, validadaFuera.text);
+  const validadaDentro = await registrar('op1', { extra: { vin: 'PRIOAMB1234567803', numero_chasis: 'CHPRIOAMB003' } });
+  assert.equal(validadaDentro.status, 201, validadaDentro.text);
+  const v = await api('admin').post('/api/motos/validar').send({ ids: [validadaFuera.body.id, validadaDentro.body.id] });
+  assert.equal(v.body.validadas, 2, v.text);
+
+  // El anexo solo trae una de las validadas.
+  const libro = new ExcelJS.Workbook();
+  const hoja = libro.addWorksheet('Inv');
+  hoja.addRow(['NO. CHASIS']);
+  hoja.addRow(['CHPRIOAMB003']);
+  const buffer = Buffer.from(await libro.xlsx.writeBuffer());
+  const r = await api('op1').post('/api/motos/cotejar').attach('archivos', buffer, 'inventario.xlsx');
+  assert.equal(r.status, 200, r.text);
+  const rep = r.body;
+
+  // Sin verificar y sin anexo: máxima prioridad — sale en las urgentes.
+  assert.ok(rep.faltanEnArchivo.some((f: { chasis: string }) => f.chasis === 'CHPRIOINV001'), 'la que nadie verificó y no está en el anexo es la urgente');
+  // Validada en la aplicación pero ausente del anexo: observación leve, NO urgente.
+  assert.ok(!rep.faltanEnArchivo.some((f: { chasis: string }) => f.chasis === 'CHPRIOVAL002'), 'la validada no sale entre las urgentes');
+  assert.ok(rep.verificadasSinAnexo.some((f: { chasis: string }) => f.chasis === 'CHPRIOVAL002'), 'la validada sin anexo sale como observación leve');
+  // Validada y presente en el anexo: no se reporta en ninguna lista de diferencias.
+  assert.ok(!rep.faltanEnArchivo.some((f: { chasis: string }) => f.chasis === 'CHPRIOAMB003'), 'la validada presente en el anexo no es faltante');
+  assert.ok(!rep.verificadasSinAnexo.some((f: { chasis: string }) => f.chasis === 'CHPRIOAMB003'), 'tampoco es observación');
+});
+
 test('operario no puede crear administradores', async () => {
   const r = await api('op1').post('/api/usuarios').send({ nombre: 'Intruso', email: 'x@t.co', password: clave, rol: 'admin' });
   assert.equal(r.status, 403);

@@ -6,7 +6,8 @@ import { marcaGrupo } from '../lib/marcas';
 interface Reporte {
   archivos: number; filasLeidas: number; enArchivo: number; enSistema: number; coinciden: number;
   faltanEnSistema: { chasis: string; modelo: string; archivo: string }[];
-  faltanEnArchivo: { chasis: string; modelo: string; vin: string; operario: string; fecha: string }[];
+  faltanEnArchivo: { chasis: string; modelo: string; vin: string; operario: string; fecha: string; estado: string }[];
+  verificadasSinAnexo: { chasis: string; modelo: string; vin: string; operario: string; fecha: string; estado: string }[];
   noCoinciden: { chasis: string; modeloArchivo: string; modeloSistema: string }[];
   parecidos: { chasisArchivo: string; chasisSistema: string; archivo: string }[];
 }
@@ -267,6 +268,16 @@ export function Cotejar() {
           </dl>
 
           <section className="impronta mal">
+            <header><h2>Sin verificar y ausentes del anexo ({reporte.faltanEnArchivo.length})</h2></header>
+            <p className="nota">La máxima prioridad: nadie las ha verificado físicamente en la aplicación y tampoco aparecen en los archivos. Salga a buscarlas primero — o no están en el patio o el registro quedó mal.</p>
+            {reporte.faltanEnArchivo.length === 0 ? <p className="aviso">Ninguna: todo lo registrado sin verificar aparece en los archivos.</p> : (
+              <ul className="lista">
+                {reporte.faltanEnArchivo.map((f) => <li key={f.chasis}><div><strong>{f.chasis}</strong><span>{[f.modelo, `registrada por ${f.operario}`, f.fecha].filter(Boolean).join(' · ')}</span></div></li>)}
+              </ul>
+            )}
+          </section>
+
+          <section className="impronta mal">
             <header><h2>Faltan en el sistema ({reporte.faltanEnSistema.length})</h2></header>
             <p className="nota">Están en los archivos pero no hay registro: o no se han radicado o el número quedó mal escrito.</p>
             {reporte.faltanEnSistema.length === 0 ? <p className="aviso">Ninguno: todo lo del archivo está registrado.</p> : (
@@ -286,15 +297,15 @@ export function Cotejar() {
             </section>
           )}
 
-          <section className="impronta">
-            <header><h2>Faltan en el archivo ({reporte.faltanEnArchivo.length})</h2></header>
-            <p className="nota">Están registradas en el sistema pero no aparecen en los archivos: o no están físicamente o no quedaron anotadas.</p>
-            {reporte.faltanEnArchivo.length === 0 ? <p className="aviso">Ninguna: todo lo registrado está en el archivo.</p> : (
+          {reporte.verificadasSinAnexo.length > 0 && (
+            <section className="impronta">
+              <header><h2>Verificadas en el patio pero ausentes del anexo ({reporte.verificadasSinAnexo.length})</h2></header>
+              <p className="nota">Observación leve: estas ya fueron validadas físicamente en la aplicación, así que la moto está — lo que falta es el papel en el anexo. Revíselo después de atender las urgentes.</p>
               <ul className="lista">
-                {reporte.faltanEnArchivo.map((f) => <li key={f.chasis}><div><strong>{f.chasis}</strong><span>{[f.modelo, `registrada por ${f.operario}`, f.fecha].filter(Boolean).join(' · ')}</span></div></li>)}
+                {reporte.verificadasSinAnexo.map((f) => <li key={f.chasis}><div><strong>{f.chasis}</strong><span>{[f.modelo, `registrada por ${f.operario}`, f.fecha].filter(Boolean).join(' · ')}</span></div></li>)}
               </ul>
-            )}
-          </section>
+            </section>
+          )}
 
           {reporte.noCoinciden.length > 0 && (
             <section className="impronta">

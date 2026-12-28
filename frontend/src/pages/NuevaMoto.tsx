@@ -86,10 +86,11 @@ export function NuevaMoto() {
   }
 
   // Reinicia el flujo completo para registrar la siguiente moto sin salir de la pantalla.
+  // La cámara abre de inmediato: quien registra un lote no debe volver a encenderla por cada moto.
   function otra() {
     setActual(0); setTomadas({}); setCreada(''); setError('');
     vinEditado.current = false; setMarcaSel(marcasUso[0]); setMarcaOtra('');
-    setPaso('inicio');
+    setPaso('camara');
   }
 
   const campo = (name: string, etiqueta: string, extra: React.InputHTMLAttributes<HTMLInputElement> = {}) =>
