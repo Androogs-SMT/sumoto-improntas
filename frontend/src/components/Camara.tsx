@@ -38,7 +38,10 @@ export function Camara({ guia, ayuda, alTomar, alCerrar, tipo, alCambiarTipo }: 
   return (
     <div className="camara" role="dialog" aria-modal="true" aria-label="Cámara">
       <header>
-        <p>{ayuda}</p>
+        <div className="camara-textos">
+          {tipo && <strong className="camara-modo">Estás registrando {tipo}</strong>}
+          <p>{ayuda}</p>
+        </div>
         <div className="camara-opciones">
           {tipo && alCambiarTipo && (
             <button type="button" className="boton claro camara-tipo" onClick={() => alCambiarTipo(tipo === 'CHASIS' ? 'MOTOR' : 'CHASIS')}>

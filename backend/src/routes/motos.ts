@@ -13,6 +13,7 @@ import { leerImpronta, type Lectura } from '../services/vision.js';
 import { guardar, leer } from '../services/storage.js';
 import { expedientePdf } from '../services/pdf.js';
 import ExcelJS from 'exceljs';
+import { analizarDocumento, type DocAnalisis, type FilaDoc } from '../services/documentos.js';
 
 export const motos = Router();
 motos.use(autenticar);
@@ -116,8 +117,8 @@ motos.post('/exportar.xlsx', permitir('admin', 'operario'), async (req, res) => 
   const hoja = libro.addWorksheet('Inventario');
   hoja.columns = [
     { key: 'chasis', width: 22 },      // NO. CHASIS
+    { key: 'motor', width: 20 },       // NO. MOTOR
     { key: 'modelo', width: 14 },      // TIPO DE MOTO
-    { key: 'vfisica', width: 9 },      // VERIFICACIÓN MOTO FÍSICA
     { key: 'factura', width: 13 },     // NO. FACTURA DE VTA
     { key: 'ffactura', width: 12 },    // FECHA DE FACTURA
     { key: 'vimpronta', width: 10 },   // VERIFICACIÓN IMPRONTAS
@@ -137,7 +138,7 @@ motos.post('/exportar.xlsx', permitir('admin', 'operario'), async (req, res) => 
   hoja.mergeCells('A2:N2');
   hoja.getCell('A2').value = `FECHA DE ELABORACIÓN: ${fechaExcel(new Date())}`;
   hoja.getCell('A2').font = { size: 10 };
-  const cabeceras = ['NO. CHASIS', 'TIPO DE MOTO', 'VERIFICACIÓN MOTO FÍSICA', 'NO. FACTURA DE VTA', 'FECHA DE FACTURA', 'VERIFICACIÓN IMPRONTAS', 'ESPEJOS', 'LLAVES', 'BATERÍA', 'MANUAL GARANTÍA', 'MANUAL PROPIETARIO', 'MANIFIESTO', 'FECHA DE REGISTRO', 'REGISTRADA POR'];
+  const cabeceras = ['NO. CHASIS', 'NO. MOTOR', 'TIPO DE MOTO', 'NO. FACTURA DE VTA', 'FECHA DE FACTURA', 'VERIFICACIÓN IMPRONTAS', 'ESPEJOS', 'LLAVES', 'BATERÍA', 'MANUAL GARANTÍA', 'MANUAL PROPIETARIO', 'MANIFIESTO', 'FECHA DE REGISTRO', 'REGISTRADA POR'];
   const filaCab = hoja.getRow(3);
   cabeceras.forEach((c, i) => { filaCab.getCell(i + 1).value = c; });
   filaCab.height = 78;
@@ -145,16 +146,15 @@ motos.post('/exportar.xlsx', permitir('admin', 'operario'), async (req, res) => 
   filaCab.eachCell((celda, n) => {
     celda.font = { bold: true, size: 8 };
     celda.border = borde;
-    celda.alignment = n <= 2 || n >= 13
+    celda.alignment = n <= 3 || n >= 13
       ? { horizontal: 'center', vertical: 'middle', wrapText: true }
       : { horizontal: 'center', vertical: 'bottom', textRotation: 90, wrapText: true };
   });
-  // La verificación de la moto física lleva el fondo amarillo del libro.
-  filaCab.getCell(3).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFF00' } };
   for (const m of filas) {
     const fila = hoja.addRow({
-      chasis: m.numero_chasis ?? '', modelo: m.modelo ?? '',
-      vfisica: '', factura: m.factura_numero ?? '', ffactura: '', vimpronta: '',
+      chasis: m.numero_chasis ?? '', motor: m.numero_motor ?? '',
+      modelo: [m.marca, m.modelo].filter(Boolean).join(' '),
+      factura: m.factura_numero ?? '', ffactura: '', vimpronta: '',
       espejos: '', llaves: '', bateria: '', mgarantia: '', mpropietario: '',
       manifiesto: m.manifiesto_numero ?? '',
       fregistro: fechaExcel(m.creado_en), operario: m.operario_nombre ?? '',
@@ -172,21 +172,21 @@ motos.post('/exportar.xlsx', permitir('admin', 'operario'), async (req, res) => 
   res.send(buf);
 });
 
-const numero = z.string().transform(normalizar).pipe(z.string().min(5).max(25));
-// El motor es opcional: cadena vacía (formulario multipart) cuenta como no digitado.
+// Los números son opcionales de entrada: cadena vacía (formulario multipart) cuenta como no digitado.
 const opcional = <T extends z.ZodTypeAny>(e: T) => z.preprocess((v) => (v === '' || v == null ? undefined : v), e.optional());
-// Solo el chasis es obligatorio: el patio registra rápido y completa después.
-// El VIN casi siempre es el mismo número del chasis: si viene vacío se copia de él.
+// Obligatorio es al menos uno de los números con su foto: el chasis normalmente, pero hay motos
+// cuyo carenado tapa el estampado del marco y entonces el registro queda solo con el motor.
+// El VIN casi siempre es el mismo número del chasis: si viene vacío se copia de él (o del motor).
 const Moto = z.object({
   vin: opcional(z.string().transform(normalizar).pipe(z.string().min(5).max(25))),
-  numero_chasis: numero,
+  numero_chasis: opcional(z.string().transform(normalizar).pipe(z.string().min(5).max(25))),
   numero_motor: opcional(z.string().transform(normalizar).pipe(z.string().min(5).max(25))),
   marca: opcional(z.string().trim().min(1)), modelo: z.string().trim().min(1), color: opcional(z.string().trim().min(1)),
   placa: z.string().trim().toUpperCase().max(8).optional(),
   factura_numero: opcional(z.string().trim().min(1)), manifiesto_numero: z.string().trim().optional(),
   // El formulario multipart envía '' cuando no hay cliente: se trata como ausente.
   cliente_id: opcional(z.string().uuid()),
-  captura_chasis: z.string().uuid(), captura_motor: opcional(z.string().uuid()),
+  captura_chasis: opcional(z.string().uuid()), captura_motor: opcional(z.string().uuid()),
   tomada_en: z.coerce.date().optional(),
 });
 
@@ -236,12 +236,6 @@ motos.post('/validar', permitir('admin'), async (req, res) => {
  *  Reporta lo que falta en el sistema, lo que falta en el archivo y las lecturas parecidas que no coinciden. */
 const subirExcel = multer({ storage: multer.memoryStorage(), limits: { fileSize: 12 * 1024 * 1024, files: 5 } });
 
-// Un chasis es letras y dígitos sin separadores; exigimos al menos una letra para no confundir teléfonos o precios.
-const pareceChasis = (v: string) => {
-  const n = normalizar(v);
-  return n.length >= 6 && n.length <= 25 && /^[A-Z0-9]+$/.test(n) && /[A-Z]/.test(n) ? n : '';
-};
-
 /** Distancia de edición acotada a 2: suficiente para detectar un carácter mal leído o digitado. */
 function distancia(a: string, b: string): number {
   if (Math.abs(a.length - b.length) > 2) return 3;
@@ -259,48 +253,40 @@ function distancia(a: string, b: string): number {
   return prev[b.length];
 }
 
-interface FilaArchivo { chasis: string; modelo: string; archivo: string }
-
-async function extraerChasis(buffer: Buffer, archivo: string): Promise<FilaArchivo[]> {
-  const libro = new ExcelJS.Workbook();
-  await libro.xlsx.load(buffer as unknown as Parameters<ExcelJS.Workbook['xlsx']['load']>[0]);
-  const salida: FilaArchivo[] = [];
-  for (const hoja of libro.worksheets) {
-    // 1) Encabezado explícito: una celda que diga "chasis" en las primeras filas, como en el Excel que exporta el sistema.
-    let colChasis = 0, colModelo = 0, filaInicio = 1;
-    hoja.eachRow((fila, n) => {
-      if (n > 8 || colChasis) return;
-      fila.eachCell((celda, col) => {
-        const t = String(celda.value ?? '').toLowerCase();
-        if (!colChasis && t.includes('chasis')) { colChasis = col; filaInicio = n + 1; }
-        if (!colModelo && (t.includes('tipo de moto') || t.trim() === 'modelo')) colModelo = col;
-      });
-    });
-    // 2) Sin encabezado: la columna con más valores con forma de chasis en las primeras filas.
-    if (!colChasis) {
-      const votos = new Map<number, number>();
-      hoja.eachRow((fila, n) => {
-        if (n > 200) return;
-        fila.eachCell((celda, col) => {
-          const v = celda.value;
-          if ((typeof v === 'string' || typeof v === 'number') && pareceChasis(String(v))) votos.set(col, (votos.get(col) ?? 0) + 1);
-        });
-      });
-      const mejor = [...votos.entries()].sort((a, b) => b[1] - a[1])[0];
-      if (mejor && mejor[1] >= 2) { colChasis = mejor[0]; filaInicio = 1; }
-    }
-    if (!colChasis) continue;
-    hoja.eachRow((fila, n) => {
-      if (n < filaInicio) return;
-      const crudo = fila.getCell(colChasis).value;
-      if (typeof crudo !== 'string' && typeof crudo !== 'number') return;
-      const chasis = pareceChasis(String(crudo));
-      if (!chasis) return;
-      const modelo = colModelo ? String(fila.getCell(colModelo).value ?? '').trim() : '';
-      salida.push({ chasis, modelo, archivo });
-    });
+/** Los anexos del cotejo ya analizados: cada archivo con su tipo reconocido (2540, 2563, family u otro). */
+async function leerAnexos(archivos: Express.Multer.File[]): Promise<DocAnalisis[]> {
+  const docs: DocAnalisis[] = [];
+  for (const f of archivos) {
+    try { docs.push(await analizarDocumento(f.buffer, f.originalname)); }
+    catch { throw new ErrorHttp(400, `El archivo ${f.originalname} no se pudo leer. Guárdelo como .xlsx e intente de nuevo.`); }
   }
-  return salida;
+  return docs;
+}
+
+/** La selección llega como campos repetidos `ids` en el multipart; puede ser uno, varios o ninguno. */
+function idsDelBody(body: unknown): string[] {
+  const crudo = (body as Record<string, unknown>)?.ids;
+  const lista = Array.isArray(crudo) ? crudo : crudo ? [crudo] : [];
+  return lista.filter((x): x is string => typeof x === 'string' && z.string().uuid().safeParse(x).success);
+}
+
+/** Las motos que entran al cruce: las seleccionadas en la página cuando llegan ids;
+ *  sin selección (uso directo del API) se mantiene el alcance completo filtrable por marca. */
+async function motosDelCotejo(u: Usuario, ids: string[], marca?: string) {
+  const a = await alcance(u);
+  let sql = `SELECT m.numero_chasis,m.numero_motor,m.marca,m.modelo,m.vin,m.creado_en,m.estado,o.nombre AS operario_nombre
+    FROM motocicletas m JOIN usuarios o ON o.id=m.operario_id WHERE ${a.sql}`;
+  const p = [...a.p];
+  if (ids.length) {
+    // La selección nunca amplía el alcance: ids ajenos simplemente no cruzan.
+    p.push(ids);
+    sql += ` AND m.id = ANY($${p.length}::uuid[])`;
+  } else if (marca) {
+    // Si el inventario es de una marca madre, cruzan también las motos anotadas con sus submarcas.
+    p.push(marcasEfectivas([marca]));
+    sql += ` AND lower(trim(m.marca)) = ANY($${p.length}::text[])`;
+  }
+  return q(sql, p);
 }
 
 motos.post('/cotejar', permitir('admin', 'operario'), subirExcel.array('archivos', 5), async (req, res) => {
@@ -310,25 +296,13 @@ motos.post('/cotejar', permitir('admin', 'operario'), subirExcel.array('archivos
   // Sin ella las otras marcas del jefe saldrían todas como "faltan en el archivo". Es un filtro
   // adicional sobre el alcance — nunca lo amplía: una marca fuera del territorio del jefe da conjunto vacío.
   const { marca } = z.object({ marca: z.string().trim().min(1).max(60).optional() }).parse(req.body ?? {});
-  const leidas: FilaArchivo[] = [];
-  for (const f of archivos) {
-    try { leidas.push(...await extraerChasis(f.buffer, f.originalname)); }
-    catch { throw new ErrorHttp(400, `El archivo ${f.originalname} no se pudo leer. Guárdelo como .xlsx e intente de nuevo.`); }
-  }
+  const docs = await leerAnexos(archivos);
+  const leidas = docs.flatMap((d) => d.filas);
   // Un chasis repetido dentro de los archivos cuenta una sola vez (se queda la primera aparición).
-  const vistos = new Map<string, FilaArchivo>();
+  const vistos = new Map<string, FilaDoc>();
   for (const f of leidas) if (!vistos.has(f.chasis)) vistos.set(f.chasis, f);
 
-  const a = await alcance(req.usuario);
-  let sqlRegistradas = `SELECT m.numero_chasis,m.modelo,m.vin,m.creado_en,m.estado,o.nombre AS operario_nombre
-    FROM motocicletas m JOIN usuarios o ON o.id=m.operario_id WHERE ${a.sql}`;
-  const pRegistradas = [...a.p];
-  if (marca) {
-    // Si el inventario es de una marca madre, cruzan también las motos anotadas con sus submarcas.
-    pRegistradas.push(marcasEfectivas([marca]));
-    sqlRegistradas += ` AND lower(trim(m.marca)) = ANY($${pRegistradas.length}::text[])`;
-  }
-  const registradas = await q(sqlRegistradas, pRegistradas);
+  const registradas = await motosDelCotejo(req.usuario, idsDelBody(req.body), marca);
   const enSistema = new Map<string, { modelo: string; vin: string; operario: string; fecha: string; estado: string }>();
   for (const m of registradas) {
     const n = normalizar(m.numero_chasis ?? '');
@@ -369,17 +343,116 @@ motos.post('/cotejar', permitir('admin', 'operario'), subirExcel.array('archivos
     enArchivo: vistos.size, enSistema: enSistema.size,
     coinciden: vistos.size - faltanEnSistema.length - parecidos.length,
     faltanEnSistema, faltanEnArchivo, verificadasSinAnexo, noCoinciden, parecidos,
+    documentos: docs.map((d) => ({ archivo: d.archivo, tipo: d.tipo, filas: d.filas.length })),
   });
 });
 
+/** El cotejo en Excel: una hoja por tipo de documento cargado (app/2563, app/2540, app/family).
+ *  Cada hoja es el cruce completo —las motos seleccionadas en la app contra las filas del documento—
+ *  con los datos propios de cada uno: la factura MTE del 2563, la bodega del 2540, la remisión del family. */
+motos.post('/cotejar/exportar.xlsx', permitir('admin', 'operario'), subirExcel.array('archivos', 5), async (req, res) => {
+  const archivos = req.files as Express.Multer.File[] | undefined;
+  if (!archivos?.length) throw new ErrorHttp(400, 'Adjunte al menos un archivo Excel (.xlsx).');
+  const { marca } = z.object({ marca: z.string().trim().min(1).max(60).optional() }).parse(req.body ?? {});
+  const docs = await leerAnexos(archivos);
+  const registradas = await motosDelCotejo(req.usuario, idsDelBody(req.body), marca);
+
+  // Las motos de la selección por chasis normalizado, como en el cruce en pantalla.
+  const enSistema = new Map<string, { modelo: string; estado: string; operario: string }>();
+  for (const m of registradas) {
+    const n = normalizar(m.numero_chasis ?? '');
+    if (n && !enSistema.has(n)) enSistema.set(n, { modelo: [m.marca, m.modelo].filter(Boolean).join(' '), estado: m.estado, operario: m.operario_nombre });
+  }
+
+  // Las filas de los anexos se agrupan por tipo: un chasis repetido dentro del mismo documento cuenta una vez.
+  const porTipo = new Map<string, Map<string, FilaDoc>>();
+  for (const d of docs) {
+    if (!porTipo.has(d.tipo)) porTipo.set(d.tipo, new Map());
+    const grupo = porTipo.get(d.tipo)!;
+    for (const f of d.filas) if (!grupo.has(f.chasis)) grupo.set(f.chasis, f);
+  }
+
+  const ordenTipos = ['2540', '2563', 'family', 'otro'];
+  const nombreHoja: Record<string, string> = { '2540': 'App vs 2540', '2563': 'App vs 2563', family: 'App vs family', otro: 'App vs otros anexos' };
+  // Los datos propios que se traen del documento, en el orden en que salen en la hoja.
+  const extrasPorTipo: Record<string, string[]> = {
+    '2540': ['Marca', 'Línea', 'Bodega', 'Color', 'Motor'],
+    '2563': ['Factura', 'Tipo documento', 'Fecha factura', 'Cliente', 'Vendedor', 'Motor'],
+    family: ['Remisión', 'Fecha remisión', 'Razón social', 'Motor'],
+    otro: [],
+  };
+
+  const libro = new ExcelJS.Workbook();
+  const borde = { top: { style: 'thin' as const }, left: { style: 'thin' as const }, bottom: { style: 'thin' as const }, right: { style: 'thin' as const } };
+  for (const tipo of ordenTipos) {
+    const grupo = porTipo.get(tipo);
+    if (!grupo) continue;
+    const extras = extrasPorTipo[tipo];
+    const hoja = libro.addWorksheet(nombreHoja[tipo]);
+    const cabeceras = ['NO. CHASIS', 'EN LA APP', 'TIPO DE MOTO', 'ESTADO EN LA APP', 'REGISTRADA POR', 'EN EL DOCUMENTO', ...extras.map((x) => x.toUpperCase()), ...(tipo === 'otro' ? ['ARCHIVO'] : [])];
+    hoja.columns = [
+      { width: 22 }, { width: 9 }, { width: 20 }, { width: 13 }, { width: 24 }, { width: 12 },
+      ...extras.map(() => ({ width: 20 })), ...(tipo === 'otro' ? [{ width: 26 }] : []),
+    ];
+    const filaCab = hoja.getRow(1);
+    cabeceras.forEach((c, i) => { filaCab.getCell(i + 1).value = c; });
+    filaCab.eachCell((celda) => {
+      celda.font = { bold: true, size: 9 };
+      celda.border = borde;
+      celda.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    });
+
+    // Unión completa: cada chasis una sola fila, esté en la app, en el documento o en ambos.
+    // Primero las diferencias (solo de un lado), después las coincidencias: el hallazgo salta a la vista.
+    const claves = new Set([...enSistema.keys(), ...grupo.keys()]);
+    const filas = [...claves].map((chasis) => {
+      const app = enSistema.get(chasis);
+      const doc = grupo.get(chasis);
+      return { chasis, app, doc, diferencia: !app || !doc };
+    }).sort((a, b) => Number(b.diferencia) - Number(a.diferencia) || a.chasis.localeCompare(b.chasis));
+
+    for (const f of filas) {
+      const fila = hoja.addRow([
+        f.chasis,
+        f.app ? 'SÍ' : 'NO',
+        f.app?.modelo ?? '',
+        f.app?.estado ?? '',
+        f.app?.operario ?? '',
+        f.doc ? 'SÍ' : 'NO',
+        ...extras.map((x) => f.doc?.datos[x] ?? ''),
+        ...(tipo === 'otro' ? [f.doc?.archivo ?? ''] : []),
+      ]);
+      fila.eachCell((celda) => {
+        celda.border = borde;
+        celda.font = { size: 9 };
+        celda.alignment = { horizontal: 'center', vertical: 'middle' };
+      });
+      // Las diferencias se marcan en amarillo para encontrarlas rápido en el papel.
+      if (f.diferencia) fila.eachCell((celda) => { celda.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF2CC' } }; });
+    }
+  }
+
+  const buf = Buffer.from(await libro.xlsx.writeBuffer());
+  res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  res.setHeader('Content-Disposition', `attachment; filename="cotejo-${fechaExcel(new Date()).slice(0, 10)}.xlsx"`);
+  res.send(buf);
+});
+
 /** Registro con cámara: llegan los datos ya confirmados por el asesor y las fotos en una sola petición.
- *  La del chasis es obligatoria; la del motor la decide el asesor. */
+ *  La del chasis es la normal; si el carenado la imposibilita, basta la del motor — pero al menos una va. */
 motos.post('/', permitir('admin', 'operario'), subir.fields([{ name: 'foto_chasis', maxCount: 1 }, { name: 'foto_motor', maxCount: 1 }]), async (req, res) => {
   const d = Moto.parse(req.body);
   await validarCliente(req.usuario, d.cliente_id);
   // Un chasis solo se registra una vez: el primer registro manda y el duplicado se descarta.
-  const [yaExiste] = await q('SELECT 1 FROM motocicletas WHERE concesionario_id=$1 AND numero_chasis=$2', [req.usuario.concesionario_id, d.numero_chasis]);
-  if (yaExiste) throw new ErrorHttp(409, 'Ese chasis ya fue registrado anteriormente. Se conserva el registro original.');
+  // Lo mismo con el motor — de una carenada es el único número que la identifica.
+  if (d.numero_chasis) {
+    const [yaExiste] = await q('SELECT 1 FROM motocicletas WHERE concesionario_id=$1 AND numero_chasis=$2', [req.usuario.concesionario_id, d.numero_chasis]);
+    if (yaExiste) throw new ErrorHttp(409, 'Ese chasis ya fue registrado anteriormente. Se conserva el registro original.');
+  }
+  if (d.numero_motor) {
+    const [motorYaExiste] = await q('SELECT 1 FROM motocicletas WHERE concesionario_id=$1 AND numero_motor=$2', [req.usuario.concesionario_id, d.numero_motor]);
+    if (motorYaExiste) throw new ErrorHttp(409, 'Ese motor ya fue registrado anteriormente. Se conserva el registro original.');
+  }
   // Quien tiene marcas asignadas (asesor o jefe comercial) solo registra esas; el maestro no tiene restricción.
   if (d.marca && req.usuario.marcas?.length) {
     const permitida = marcasEfectivas(req.usuario.marcas).includes(d.marca.toLowerCase());
@@ -387,24 +460,26 @@ motos.post('/', permitir('admin', 'operario'), subir.fields([{ name: 'foto_chasi
   }
   const archivos = req.files as Record<string, Express.Multer.File[]> | undefined;
   const crudo = { CHASIS: archivos?.foto_chasis?.[0], MOTOR: archivos?.foto_motor?.[0] } as const;
-  if (!crudo.CHASIS) throw new ErrorHttp(400, 'Falta la foto del chasis.');
+  if (!crudo.CHASIS && !crudo.MOTOR) throw new ErrorHttp(400, 'Adjunte al menos una foto: la del chasis o, si el carenado la imposibilita, la del motor.');
+  if (crudo.CHASIS && (!d.numero_chasis || !d.captura_chasis)) throw new ErrorHttp(400, 'Si adjunta la foto del chasis, confirme su número.');
   if (crudo.MOTOR && (!d.numero_motor || !d.captura_motor)) throw new ErrorHttp(400, 'Si adjunta la foto del motor, confirme su número.');
 
   const fotos: Partial<Record<'CHASIS' | 'MOTOR', Buffer>> = {};
   try {
-    fotos.CHASIS = await aJpeg(crudo.CHASIS.buffer);
+    if (crudo.CHASIS) fotos.CHASIS = await aJpeg(crudo.CHASIS.buffer);
     if (crudo.MOTOR) fotos.MOTOR = await aJpeg(crudo.MOTOR.buffer);
   } catch { throw new ErrorHttp(400, 'Alguna foto no es una imagen válida.'); }
 
-  // Solo se crean improntas de las fotos recibidas: chasis siempre, motor si el asesor la tomó.
-  const capturas = { CHASIS: { captura: d.captura_chasis, numero: d.numero_chasis, foto: fotos.CHASIS! } } as Record<'CHASIS' | 'MOTOR', { captura: string; numero: string; foto: Buffer } | undefined>;
+  // Solo se crean improntas de las fotos recibidas: sin foto del chasis el registro queda con el puro motor.
+  const capturas = {} as Record<'CHASIS' | 'MOTOR', { captura: string; numero: string; foto: Buffer } | undefined>;
+  if (fotos.CHASIS) capturas.CHASIS = { captura: d.captura_chasis!, numero: d.numero_chasis!, foto: fotos.CHASIS };
   if (fotos.MOTOR) capturas.MOTOR = { captura: d.captura_motor!, numero: d.numero_motor!, foto: fotos.MOTOR };
   let id: string;
   try {
     id = await tx(async (c) => {
       const { rows } = await c.query(`INSERT INTO motocicletas (concesionario_id,operario_id,vin,numero_chasis,numero_motor,marca,modelo,color,placa,factura_numero,manifiesto_numero,cliente_id)
         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
-        [req.usuario.concesionario_id, req.usuario.id, d.vin ?? d.numero_chasis, d.numero_chasis, d.numero_motor ?? null, d.marca ?? null, d.modelo ?? null, d.color ?? null, d.placa || null, d.factura_numero ?? null, d.manifiesto_numero || null, d.cliente_id || null]);
+        [req.usuario.concesionario_id, req.usuario.id, d.vin ?? d.numero_chasis ?? d.numero_motor, d.numero_chasis ?? null, d.numero_motor ?? null, d.marca ?? null, d.modelo ?? null, d.color ?? null, d.placa || null, d.factura_numero ?? null, d.manifiesto_numero || null, d.cliente_id || null]);
       const moto = rows[0].id;
       await historial(c, moto, req.usuario.id, 'MOTO_RECIBIDA', d.factura_numero ? `Factura ${d.factura_numero}` : 'Sin factura registrada');
       for (const tipo of TIPOS) {

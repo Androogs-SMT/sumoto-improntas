@@ -128,6 +128,9 @@ legend { float: left; width: 100%; grid-column: 1 / -1; font-weight: 700; color:
 .camara { position: fixed; inset: 0; z-index: 10; background: #000; color: var(--blanco); display: flex; flex-direction: column; }
 .camara header { display: flex; gap: 1rem; align-items: center; justify-content: space-between; padding: max(.75rem, env(safe-area-inset-top)) 1rem .75rem; background: var(--navy); }
 .camara header p { margin: 0; }
+.camara-textos { display: grid; gap: .1rem; min-width: 0; }
+.camara-modo { font-size: 1.02rem; color: var(--blanco); }
+.boton.volver { display: inline-flex; align-items: center; gap: .35rem; margin-bottom: .9rem; }
 .camara-opciones { display: flex; gap: .5rem; flex-shrink: 0; }
 .camara-opciones .boton { min-height: 40px; padding: 0 .9rem; font-size: .85rem; }
 .boton.claro.camara-tipo { background: var(--blanco); border-color: var(--blanco); color: var(--navy); }
@@ -265,3 +268,8 @@ button:disabled { opacity: .45; cursor: not-allowed; }
   .tarjeta-cotejo { padding: 1rem; }
   .zona-carga { padding: 1.6rem .9rem; }
 }
+
+/* Documentos reconocidos en el reporte del cotejo */
+.documentos-cotejo { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: .45rem; }
+.documentos-cotejo li { display: flex; flex-direction: column; background: #f8fafc; border: 1px solid #e4e8ef; border-radius: 8px; padding: .55rem .8rem; }
+.documentos-cotejo li span { font-size: .85rem; color: #5b6270; }

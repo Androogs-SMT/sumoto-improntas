@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { api, sesion, type Impronta, type Moto, type Tipo } from '../lib/api';
 import { descartar, encolar, pendientes, sincronizar, type Captura } from '../lib/cola';
 import { Camara } from '../components/Camara';
@@ -11,6 +11,7 @@ const CATALOGO = ['Suzuki', 'Suzuki Cali', 'Hero', 'Bajaj', 'AKT', 'Honda', 'Aut
 
 export function Detalle() {
   const { id } = useParams() as { id: string };
+  const ir = useNavigate();
   const { usuario } = sesion.leer()!;
   const interno = usuario.rol !== 'cliente';
   const [moto, setMoto] = useState<Moto>();
@@ -56,6 +57,10 @@ export function Detalle() {
   if (!moto) return error ? <p className="error" role="alert">{error}</p> : <p>Cargando…</p>;
   return (
     <>
+      <button type="button" className="boton volver" onClick={() => ir(-1)}>
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M15.5 4.5L8 12l7.5 7.5 1.8-1.8L11.6 12l5.7-5.7z" /></svg>
+        Volver al listado
+      </button>
       <div className="titulo"><div><h1>{[moto.marca, moto.modelo].filter(Boolean).join(' ') || moto.vin}</h1><p>{[moto.color, moto.factura_numero && `factura ${moto.factura_numero}`].filter(Boolean).join(', ')}{moto.cliente_nombre ? `, de ${moto.cliente_nombre}` : ''}</p></div><Estado e={moto.estado} /></div>
       <Progreso estado={moto.estado} />
       {error && <p className="error" role="alert">{error}</p>}

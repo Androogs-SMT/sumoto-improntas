@@ -59,7 +59,9 @@ export const api = {
     return (r.status === 204 ? undefined : await r.json()) as T;
   },
   blob: async (ruta: string) => (await pedir(ruta)).blob(),
-  /** POST que devuelve un archivo (p. ej. el Excel de las motos elegidas). */
-  blobPost: async (ruta: string, cuerpo: unknown) =>
-    (await pedir(ruta, { method: 'POST', body: JSON.stringify(cuerpo), headers: { 'Content-Type': 'application/json' } })).blob(),
+  /** POST que devuelve un archivo (p. ej. el Excel de las motos elegidas o el del cotejo, que va en multipart). */
+  blobPost: async (ruta: string, cuerpo: unknown) => {
+    const form = cuerpo instanceof FormData;
+    return (await pedir(ruta, { method: 'POST', body: form ? cuerpo : JSON.stringify(cuerpo), headers: form ? {} : { 'Content-Type': 'application/json' } })).blob();
+  },
 };

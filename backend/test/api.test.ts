@@ -34,10 +34,12 @@ const capturar = (quien: string, tipo: string, foto = nitida, captura = randomUU
 // El chasis por defecto es único por llamada: el primero conserva 'CH123456' (lo usan otras pruebas).
 let serieChasis = 0;
 const chasisUnico = () => (++serieChasis === 1 ? 'CH123456' : `CH${String(serieChasis).padStart(6, '0')}X`);
+let serieMotor = 0;
+const motorUnico = () => `MT${String(++serieMotor).padStart(8, '0')}`;
 const registrar = (quien: string, opt: { chasis?: Buffer | null; motor?: Buffer | null; extra?: Record<string, string> } = {}) => {
   let r = api(quien).post('/api/motos');
   const campos: Record<string, string> = {
-    vin: 'TESTVN12345678901', numero_chasis: chasisUnico(), numero_motor: 'MT123456',
+    vin: 'TESTVN12345678901', numero_chasis: chasisUnico(), numero_motor: motorUnico(),
     marca: 'Suzuki', modelo: 'Prueba', color: 'Azul', factura_numero: 'F-1',
     captura_chasis: randomUUID(), captura_motor: randomUUID(), ...opt.extra,
   };
@@ -96,8 +98,8 @@ test('el operario registra una moto con fotos y queda validada; los demás no la
   assert.equal((await soloCampos('op2')).status, 404);
 });
 
-test('el registro exige la foto del chasis pero no la del motor; rechaza VIN repetido', async () => {
-  // Sin foto de chasis: 400.
+test('el registro exige la evidencia fotográfica y el número confirmado de cada foto; rechaza VIN repetido', async () => {
+  // Sin ninguna foto no hay registro, aunque vengan los números digitados: la evidencia manda.
   const sinChasis = await api('op1').post('/api/motos')
     .field('vin', 'TESTVN12345678902').field('numero_chasis', 'CH99999')
     .field('marca', 'Suzuki').field('modelo', 'X').field('color', 'Azul').field('factura_numero', 'F-2')
@@ -622,8 +624,10 @@ test('exportar inventario a Excel: contenido, selección de motos y permisos', a
   // el formato del libro físico: título, fecha de elaboración y encabezados en la fila 3
   assert.match(String(hoja.getCell('A1').value), /SUMOTO/);
   assert.equal(hoja.getRow(3).getCell(1).value, 'NO. CHASIS');
-  assert.equal(hoja.getRow(3).getCell(2).value, 'TIPO DE MOTO');
-  assert.equal(hoja.getRow(3).getCell(3).value, 'VERIFICACIÓN MOTO FÍSICA');
+  assert.equal(hoja.getRow(3).getCell(2).value, 'NO. MOTOR');
+  assert.equal(hoja.getRow(3).getCell(3).value, 'TIPO DE MOTO');
+  // la columna de verificación física salió del formato: la verificación ya se hace en la app
+  assert.notEqual(hoja.getRow(3).getCell(4).value, 'VERIFICACIÓN MOTO FÍSICA');
   assert.equal(hoja.getRow(3).getCell(12).value, 'MANIFIESTO');
   assert.equal(hoja.getRow(3).getCell(13).value, 'FECHA DE REGISTRO');
   assert.equal(hoja.getRow(3).getCell(14).value, 'REGISTRADA POR');
@@ -632,6 +636,20 @@ test('exportar inventario a Excel: contenido, selección de motos y permisos', a
   // los chasis registrados aparecen en la primera columna y la factura en la quinta
   const chasis = hoja.getColumn(1).values?.slice(3) as unknown[];
   assert.ok(chasis.includes('CH123456') && chasis.includes('CHMIN001XYZ'), `faltan chasis: ${chasis}`);
+  // el motor sale en su propia columna y el tipo de moto trae marca y modelo juntos
+  // (moto recién registrada para la prueba: las capturas de otras pruebas actualizan los números con la lectura del OCR)
+  const propia = await registrar('op1', { motor: null, extra: { vin: 'TESTVNE12345678901', numero_chasis: 'CHEXP00000001', numero_motor: 'MTEXP00001', captura_motor: '' } });
+  assert.equal(propia.status, 201, propia.text);
+  const hoja2 = await leer(await excel('op1'));
+  const filaExp = Array.from({ length: hoja2.rowCount }, (_, i) => i + 1).find((n) => hoja2.getRow(n).getCell(1).value === 'CHEXP00000001')!;
+  assert.equal(hoja2.getRow(filaExp).getCell(2).value, 'MTEXP00001', 'el número de motor sale en la columna de motor');
+  assert.match(String(hoja2.getRow(filaExp).getCell(3).value), /Suzuki Prueba/, 'el tipo de moto trae marca y modelo');
+  // la moto registrada sin foto de motor ni número sale con la columna de motor vacía: en la tabla va el dato que existe
+  const sinMotor = await registrar('op1', { motor: null, extra: { vin: 'TESTVNE12345678902', numero_chasis: 'CHEXP00000002', numero_motor: '', captura_motor: '' } });
+  assert.equal(sinMotor.status, 201, sinMotor.text);
+  const hoja3 = await leer(await excel('op1'));
+  const filaSin = Array.from({ length: hoja3.rowCount }, (_, i) => i + 1).find((n) => hoja3.getRow(n).getCell(1).value === 'CHEXP00000002')!;
+  assert.ok(!hoja3.getRow(filaSin).getCell(2).value, 'sin número de motor la columna queda vacía');
 
   // Exportación de las elegidas: solo sale la moto pedida
   const una = await leer(await excel('op1', [moto]));
@@ -643,6 +661,178 @@ test('exportar inventario a Excel: contenido, selección de motos y permisos', a
   // op2 sin motos propias exporta solo el encabezado; el cliente no exporta
   assert.equal((await leer(await excel('op2'))).rowCount, 3);
   assert.equal((await api('cli1').post('/api/motos/exportar.xlsx').send({})).status, 403);
+});
+
+test('registro con solo motor (la carenada): sin foto de chasis el chasis no es obligatorio', async () => {
+  // Hay motos cuyo carenado tapa el estampado del marco: se registran con la pura foto del motor
+  // y el número de motor pasa a ser el que las identifica — hasta el VIN se copia de él.
+  const soloMotor = await registrar('op1', { chasis: null, extra: { vin: '', numero_chasis: '', captura_chasis: '', numero_motor: 'MTCARENADA001' } });
+  assert.equal(soloMotor.status, 201, soloMotor.text);
+  const detalle = await api('op1').get(`/api/motos/${soloMotor.body.id}`);
+  assert.equal(detalle.body.numero_chasis, null, 'el chasis queda vacío');
+  assert.equal(detalle.body.numero_motor, 'MTCARENADA001');
+  assert.equal(detalle.body.vin, 'MTCARENADA001', 'sin VIN digitado se copia el número del motor');
+
+  // Con las dos fotos el registro sigue completo como antes.
+  const completa = await registrar('op1', { extra: { vin: 'TESTVNC12345678901' } });
+  assert.equal(completa.status, 201, completa.text);
+  const detalleCompleta = await api('op1').get(`/api/motos/${completa.body.id}`);
+  assert.ok(detalleCompleta.body.numero_chasis, 'con foto el chasis sigue saliendo');
+
+  // Sin ninguna foto no hay registro: la evidencia fotográfica es la base del control.
+  const sinFotos = await registrar('op1', { chasis: null, motor: null, extra: { vin: 'TESTVNN12345678902', numero_chasis: '', captura_chasis: '', numero_motor: '', captura_motor: '' } });
+  assert.equal(sinFotos.status, 400, 'sin fotos no se registra');
+  assert.match(sinFotos.text, /al menos una foto/i);
+
+  // La foto del chasis exige confirmar su número, igual que la del motor.
+  const chasisSinNumero = await registrar('op1', { motor: null, extra: { vin: 'TESTVNN12345678903', numero_chasis: '', captura_motor: '' } });
+  assert.equal(chasisSinNumero.status, 400, 'foto de chasis sin número no pasa');
+  assert.match(chasisSinNumero.text, /confirme su número/i);
+
+  // El motor tampoco se repite: una carenada ya registrada no se radica dos veces.
+  const duplicada = await registrar('op1', { chasis: null, extra: { vin: '', numero_chasis: '', captura_chasis: '', numero_motor: 'MTCARENADA001' } });
+  assert.equal(duplicada.status, 409, 'motor duplicado no pasa');
+  assert.match(duplicada.text, /motor ya fue registrado/i);
+});
+
+test('exportar: la carenada sale con la columna de chasis vacía y la de motor llena', async () => {
+  // En el Excel va el dato que existe: si la moto se registró con el motor, el número sale
+  // en la columna de motor y la de chasis queda vacía — nada de datos inventados ni cruzados.
+  const excel = api('op1').post('/api/motos/exportar.xlsx').send({}).buffer(true)
+    .parse((res, cb) => { const c: Buffer[] = []; res.on('data', (x: Buffer) => c.push(x)); res.on('end', () => cb(null, Buffer.concat(c))); });
+  const r = await excel;
+  assert.equal(r.status, 200);
+  const libro = new ((await import('exceljs')).default.Workbook)();
+  await libro.xlsx.load(r.body);
+  const hoja = libro.getWorksheet('Inventario')!;
+  let filaCarenada: number | undefined;
+  hoja.eachRow((fila, n) => { if (n > 3 && fila.getCell(2).value === 'MTCARENADA001') filaCarenada = n; });
+  assert.ok(filaCarenada, 'la carenada sale en el export por su motor');
+  assert.ok(!hoja.getRow(filaCarenada).getCell(1).value, 'su columna de chasis queda vacía');
+});
+
+test('cotejo con selección: solo cruzan las motos marcadas en la página', async () => {
+  // En la página el botón no se habilita sin selección porque el cruce es de las motos marcadas:
+  // el inventario físico es el universo elegido, no todo lo registrado en el sistema.
+  const ExcelJS = (await import('exceljs')).default;
+  const dentro = await registrar('op1', { extra: { vin: 'SELIN12345678001', numero_chasis: 'CHSELIN00001' } });
+  assert.equal(dentro.status, 201, dentro.text);
+  const fuera = await registrar('op1', { extra: { vin: 'SELOUT12345678002', numero_chasis: 'CHSELOUT0002' } });
+  assert.equal(fuera.status, 201, fuera.text);
+
+  const libro = new ExcelJS.Workbook();
+  libro.addWorksheet('Inv').addRow(['NO. CHASIS']);
+  const buffer = Buffer.from(await libro.xlsx.writeBuffer());
+
+  // Seleccionando solo una: la otra no entra al universo del cruce aunque sea del mismo operario.
+  const r = await api('op1').post('/api/motos/cotejar').field('ids', dentro.body.id).attach('archivos', buffer, 'inventario.xlsx');
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.body.enSistema, 1, 'con una sola seleccionada el universo es 1');
+  assert.ok(r.body.faltanEnArchivo.some((f: { chasis: string }) => f.chasis === 'CHSELIN00001'), 'la seleccionada sí entra al cruce');
+  assert.ok(!r.body.faltanEnArchivo.some((f: { chasis: string }) => f.chasis === 'CHSELOUT0002'), 'la no seleccionada no entra al cruce');
+  // Sin selección se mantiene el comportamiento anterior (al alcance completo) para el uso directo del API.
+  const sinIds = await api('op1').post('/api/motos/cotejar').attach('archivos', buffer, 'inventario.xlsx');
+  assert.ok(sinIds.body.enSistema > 1, 'sin ids el cruce sigue cubriendo todo el alcance');
+  // La selección nunca amplía el alcance: op2 no cruza la moto de op1 aunque conozca su id.
+  const ajena = await api('op2').post('/api/motos/cotejar').field('ids', dentro.body.id).attach('archivos', buffer, 'inventario.xlsx');
+  assert.equal(ajena.body.enSistema, 0, 'un id ajeno no cuela información al cruce');
+});
+
+test('cotejo: reconoce el 2540, el 2563 y el family por su contenido', async () => {
+  // Los anexos se distinguen por el título del reporte y la firma de columnas, no por el nombre
+  // del archivo: la contadora los guarda como quiera y el sistema igual los reconoce.
+  const ExcelJS = (await import('exceljs')).default;
+  const archivo = async (titulo: string | null, encabezados: string[], fila: unknown[], filasEmpresa: number) => {
+    const libro = new ExcelJS.Workbook();
+    const hoja = libro.addWorksheet('Sheet');
+    for (let i = 0; i < filasEmpresa; i++) hoja.addRow(['Empresa: Sumoto S.A']);
+    if (titulo) hoja.addRow([titulo]);
+    hoja.addRow([]);
+    hoja.addRow(encabezados);
+    hoja.addRow(fila);
+    return Buffer.from(await libro.xlsx.writeBuffer());
+  };
+  // 2563: título del reporte y columnas de factura MTE — chasis registrado en las pruebas
+  const b2563 = await archivo('2563 Vehículos vendidos',
+    ['hoja negocio', 'id factura', 'fecha', 'tipo documento', 'número', 'cliente', 'vin', 'motor', 'chasis'],
+    ['', '3398111', new Date(), 'MTE1 - FACTURAS DE VENTA', '9984', 'CLIENTE PRUEBA', 'TESTVN12345678901', 'MOT123', 'CH123456'], 2);
+  // 2540: el inventario del ERP no trae chasis aparte — el VIN es el chasis
+  const b2540 = await archivo('2540 Inventario de Vehículos',
+    ['id_emp', 'id_cot_item', 'bodega', 'marca', 'linea', 'modelo', 'vin', 'color', 'stock'],
+    ['602', '1', '101', 'SUZUKI', 'SPORT', 'GN125', 'CH123456', 'NEGRO', '1'], 2);
+  // family: se reconoce por la columna de remisión aunque no tenga título
+  const bf = await archivo(null,
+    ['ID', 'Zona', 'Motor', 'Chasis', 'Modelo', '# Remisión', 'Fecha Remisión'],
+    ['1', 'Zona 1', 'MOT123', 'CH123456', 'ADDRESS', '26092328', new Date()], 0);
+
+  const r = await api('op1').post('/api/motos/cotejar')
+    .attach('archivos', b2563, 'vendidas.xlsx')
+    .attach('archivos', b2540, 'inventario.xlsx')
+    .attach('archivos', bf, 'family.xlsx');
+  assert.equal(r.status, 200, r.text);
+  const tipos = Object.fromEntries(r.body.documentos.map((d: { archivo: string; tipo: string }) => [d.archivo, d.tipo]));
+  assert.equal(tipos['vendidas.xlsx'], '2563', 'reconoce el 2563');
+  assert.equal(tipos['inventario.xlsx'], '2540', 'reconoce el 2540 aunque su chasis sea la columna vin');
+  assert.equal(tipos['family.xlsx'], 'family', 'reconoce el family');
+  // los tres aportan filas al cruce: el chasis registrado aparece en los anexos y no falta en archivo
+  assert.ok(!r.body.faltanEnArchivo.some((f: { chasis: string }) => f.chasis === 'CH123456'), 'el registrado se cruza desde cualquiera de los tres documentos');
+});
+
+test('exportar cotejo: una hoja por documento con el cruce y los datos propios', async () => {
+  // El Excel del cotejo junta en cada hoja las motos seleccionadas con las filas del documento:
+  // en el 2563 salen la factura MTE y el cliente, en el 2540 la bodega y en el family la remisión.
+  const ExcelJS = (await import('exceljs')).default;
+  const sel = await registrar('op1', { extra: { vin: 'SELEXP1234567801', numero_chasis: 'CHSELEXP0001' } });
+  assert.equal(sel.status, 201, sel.text);
+
+  const libro2563 = new ExcelJS.Workbook();
+  const h1 = libro2563.addWorksheet('Sheet');
+  h1.addRow(['Empresa: Sumoto S.A']); h1.addRow(['Empresa: Sumoto S.A']); h1.addRow(['2563 Vehículos vendidos']); h1.addRow([]);
+  h1.addRow(['hoja negocio', 'id factura', 'fecha', 'tipo documento', 'número', 'cliente', 'vin', 'chasis']);
+  h1.addRow(['', '3398111', new Date(), 'MTE1 - FACTURAS', '9984', 'CLIENTE UNO', 'TESTVN12345678901', 'CHSELEXP0001']);
+  h1.addRow(['', '3398112', new Date(), 'MTE1 - FACTURAS', '9985', 'CLIENTE DOS', 'OTROVIN', 'ZZSOLOENDOC01']);
+  const b2563 = Buffer.from(await libro2563.xlsx.writeBuffer());
+
+  const libro2540 = new ExcelJS.Workbook();
+  const h2 = libro2540.addWorksheet('Sheet');
+  h2.addRow(['Empresa: Sumoto S.A']); h2.addRow(['Empresa: Sumoto S.A']); h2.addRow(['2540 Inventario de Vehículos']); h2.addRow([]);
+  h2.addRow(['id_emp', 'bodega', 'marca', 'linea', 'modelo', 'vin', 'stock']);
+  h2.addRow(['602', '101', 'SUZUKI', 'SPORT', 'GN125', 'CHSELEXP0001', '1']);
+  const b2540 = Buffer.from(await libro2540.xlsx.writeBuffer());
+
+  const r = await api('op1').post('/api/motos/cotejar/exportar.xlsx')
+    .field('ids', sel.body.id)
+    .attach('archivos', b2563, 'vendidas.xlsx')
+    .attach('archivos', b2540, 'inventario.xlsx')
+    .buffer(true)
+    .parse((res, cb) => { const c: Buffer[] = []; res.on('data', (x: Buffer) => c.push(x)); res.on('end', () => cb(null, Buffer.concat(c))); });
+  assert.equal(r.status, 200, 'el export del cotejo responde');
+  assert.match(r.headers['content-type'], /spreadsheetml/);
+  const libro = new ExcelJS.Workbook();
+  await libro.xlsx.load(r.body);
+  const nombres = libro.worksheets.map((h) => h.name);
+  assert.ok(nombres.includes('App vs 2563'), 'sale la hoja del 2563');
+  assert.ok(nombres.includes('App vs 2540'), 'sale la hoja del 2540');
+  assert.ok(!nombres.includes('App vs family'), 'sin family cargado no sale su hoja');
+
+  // En la hoja del 2563: la moto seleccionada cruza con su factura y el que solo está en el documento sale como diferencia.
+  const s2563 = libro.getWorksheet('App vs 2563')!;
+  const datos: Record<string, unknown>[] = [];
+  s2563.eachRow((fila, n) => { if (n > 1) datos.push({ chasis: fila.getCell(1).value, enApp: fila.getCell(2).value, enDoc: fila.getCell(6).value, factura: fila.getCell(7).value }); });
+  const cruzada = datos.find((d) => d.chasis === 'CHSELEXP0001')!;
+  assert.equal(cruzada.enApp, 'SÍ'); assert.equal(cruzada.enDoc, 'SÍ');
+  assert.equal(String(cruzada.factura), '9984', 'la factura MTE del 2563 sale en el cruce');
+  const soloDoc = datos.find((d) => d.chasis === 'ZZSOLOENDOC01')!;
+  assert.equal(soloDoc.enApp, 'NO'); assert.equal(soloDoc.enDoc, 'SÍ');
+  // las diferencias van primero: la primera fila de datos es una diferencia
+  const primera = { enApp: s2563.getRow(2).getCell(2).value, enDoc: s2563.getRow(2).getCell(6).value };
+  assert.ok(primera.enApp !== primera.enDoc, 'las diferencias encabezan la hoja');
+
+  // En la hoja del 2540 el chasis sale aunque el documento lo llame vin.
+  const s2540 = libro.getWorksheet('App vs 2540')!;
+  const datos2540: { chasis: unknown; enDoc: unknown }[] = [];
+  s2540.eachRow((fila, n) => { if (n > 1) datos2540.push({ chasis: fila.getCell(1).value, enDoc: fila.getCell(6).value }); });
+  assert.ok(datos2540.some((d) => d.chasis === 'CHSELEXP0001' && d.enDoc === 'SÍ'), 'el 2540 cruza por su columna vin');
 });
 
 test('normalizarVin: solo el chasis de 17 caracteres cambia I/O/Q por 1/0', async () => {

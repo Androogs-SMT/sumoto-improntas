@@ -69,17 +69,20 @@ export function NuevaMoto() {
     else setPaso('formulario');
   }
 
-  // El motor es opcional: el asesor puede seguir directo al formulario sin tomarle la foto.
-  const omitirMotor = () => setPaso('formulario');
+  // El motor siempre es opcional, y el chasis también cuando el carenado tapa su estampado:
+  // en ambos casos el asesor puede seguir directo al formulario con lo que ya fotografió.
+  const omitir = () => setPaso('formulario');
 
   const repetir = () => { setTomadas((t) => ({ ...t, [ultima]: undefined })); setCamaraTipo(ultima); setPaso('camara'); };
 
   async function guardar(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault(); setError(''); setEnviando(true);
     const f = new FormData(e.currentTarget);
-    f.set('captura_chasis', crypto.randomUUID());
     f.set('tomada_en', new Date().toISOString());
-    f.set('foto_chasis', tomadas.CHASIS!.blob, 'chasis.jpg');
+    if (tomadas.CHASIS) {
+      f.set('captura_chasis', crypto.randomUUID());
+      f.set('foto_chasis', tomadas.CHASIS.blob, 'chasis.jpg');
+    }
     if (tomadas.MOTOR) {
       f.set('captura_motor', crypto.randomUUID());
       f.set('foto_motor', tomadas.MOTOR.blob, 'motor.jpg');
@@ -129,6 +132,8 @@ export function NuevaMoto() {
     const faltaChasis = !tomadas.CHASIS;
     const faltaMotor = !tomadas.MOTOR;
     const puedeOmitirMotor = !faltaChasis && faltaMotor;
+    // La carenada: con la foto del motor ya tomada, el chasis deja de ser obligatorio.
+    const puedeOmitirChasis = faltaChasis && !faltaMotor;
     return (
       <>
         <h1>Registrar moto recibida</h1>
@@ -143,12 +148,14 @@ export function NuevaMoto() {
           )}
           {tomada.errorLectura && <p className="aviso">No se pudo leer en este momento ({tomada.errorLectura}). Puede continuar y digitar el número a mano.</p>}
           <div className="acciones">
-            {puedeOmitirMotor && <button className="boton principal" onClick={omitirMotor}>Usarla y omitir el motor</button>}
+            {puedeOmitirMotor && <button className="boton principal" onClick={omitir}>Usarla y omitir el motor</button>}
+            {puedeOmitirChasis && <button className="boton" onClick={omitir}>Usarla y continuar sin el chasis</button>}
             <button className={`boton ${puedeOmitirMotor ? '' : 'principal'}`} onClick={continuar}>
               {faltaChasis ? 'Usarla y fotografiar el chasis' : faltaMotor ? 'Usarla y fotografiar el motor' : 'Usarla y continuar'}
             </button>
             <button className="boton" onClick={repetir}>Repetir foto</button>
           </div>
+          {puedeOmitirChasis && <p className="nota">Continúe sin el chasis solo cuando el carenado tape su estampado — si la moto lo tiene visible, fotografíelo.</p>}
         </section>
       </>
     );
@@ -157,19 +164,22 @@ export function NuevaMoto() {
   if (paso === 'formulario') {
     const leerNumero = (t: Tipo) => tomadas[t]?.lectura?.numero ?? '';
     const chasis = leerNumero('CHASIS');
+    const motor = leerNumero('MOTOR');
+    // Sin foto del chasis (la carenada) el número que identifica la moto es el del motor:
+    // el VIN se copia de él y el campo del chasis queda opcional.
+    const numeroPrincipal = tomadas.CHASIS ? chasis : motor;
     return (
       <>
         <h1>Registrar moto recibida</h1>
-        <p className="aviso">Revise lo leído en las fotos y corríjalo a mano si hace falta. Solo el número de chasis es obligatorio; lo demás puede completarlo después.</p>
+        <p className="aviso">Revise lo leído en las fotos y corríjalo a mano si hace falta. Los números de las fotos tomadas son obligatorios; lo demás puede completarlo después.</p>
         <form className="formulario" onSubmit={guardar}>
           <fieldset><legend>Números leídos en las improntas</legend>
-            <label>Número de chasis
-              <input name="numero_chasis" autoComplete="off" required className="mayus" defaultValue={chasis}
-                onChange={(e) => { if (!vinEditado.current && vinRef.current) vinRef.current.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); }} />
-            </label>
-            {campo('numero_motor', tomadas.MOTOR ? 'Número de motor' : 'Número de motor (opcional, sin foto)', { required: !!tomadas.MOTOR, className: 'mayus', defaultValue: leerNumero('MOTOR') })}
-            <label>VIN (opcional; se copia del chasis, corríjalo si difiere)
-              <input name="vin" autoComplete="off" maxLength={25} autoCapitalize="characters" className="mayus" defaultValue={chasis} ref={vinRef}
+            {campo('numero_chasis', tomadas.CHASIS ? 'Número de chasis' : 'Número de chasis (opcional, sin foto)', { required: !!tomadas.CHASIS, className: 'mayus', defaultValue: chasis,
+              onChange: (e: React.ChangeEvent<HTMLInputElement>) => { if (!vinEditado.current && vinRef.current) vinRef.current.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); } })}
+            {campo('numero_motor', tomadas.MOTOR ? 'Número de motor' : 'Número de motor (opcional, sin foto)', { required: !!tomadas.MOTOR, className: 'mayus', defaultValue: motor,
+              onChange: !tomadas.CHASIS ? (e: React.ChangeEvent<HTMLInputElement>) => { if (!vinEditado.current && vinRef.current) vinRef.current.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); } : undefined })}
+            <label>VIN (opcional; se copia del {tomadas.CHASIS ? 'chasis' : 'motor'}, corríjalo si difiere)
+              <input name="vin" autoComplete="off" maxLength={25} autoCapitalize="characters" className="mayus" defaultValue={numeroPrincipal} ref={vinRef}
                 onChange={() => { vinEditado.current = true; }} />
             </label>
           </fieldset>
@@ -224,8 +234,8 @@ export function NuevaMoto() {
     <>
       <h1>Registrar moto recibida</h1>
       <section className="impronta">
-        <p>El registro se hace con la cámara. La única foto obligatoria es la del <strong>número de chasis</strong> — el estampado en las barras del marco.</p>
-        <p>Después puede elegir si también fotografía el <strong>número de motor</strong> (el estampado en el block) o continúa sin él.</p>
+        <p>El registro se hace con la cámara. La foto principal es la del <strong>número de chasis</strong> — el estampado en las barras del marco.</p>
+        <p>Si el carenado de la moto tapa el chasis y no hay forma de fotografiarlo, basta la foto del <strong>número de motor</strong> — cámbiela con el botón de arriba en la cámara. Las dos fotos quedan mejor, pero con una basta.</p>
         <p className="nota">La app lee los números en las fotos y usted los confirma o corrige antes de guardar. Tenga la moto limpia y buena luz.</p>
         {error && <p className="error" role="alert">{error}</p>}
         <div className="acciones">

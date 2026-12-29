@@ -5,6 +5,7 @@ import { marcaGrupo } from '../lib/marcas';
 
 interface Reporte {
   archivos: number; filasLeidas: number; enArchivo: number; enSistema: number; coinciden: number;
+  documentos: { archivo: string; tipo: '2540' | '2563' | 'family' | 'otro'; filas: number }[];
   faltanEnSistema: { chasis: string; modelo: string; archivo: string }[];
   faltanEnArchivo: { chasis: string; modelo: string; vin: string; operario: string; fecha: string; estado: string }[];
   verificadasSinAnexo: { chasis: string; modelo: string; vin: string; operario: string; fecha: string; estado: string }[];
@@ -38,6 +39,7 @@ export function Cotejar() {
   const [reporte, setReporte] = useState<Reporte>();
   const [error, setError] = useState('');
   const [cargando, setCargando] = useState(false);
+  const [exportando, setExportando] = useState(false);
   const [todas, setTodas] = useState(false);
   const [recibidas, setRecibidas] = useState<MotoResumen[]>([]);
   const [elegidas, setElegidas] = useState<Set<string>>(new Set());
@@ -59,12 +61,12 @@ export function Cotejar() {
   const porMarca = (m: MotoResumen, sel: string) => !sel || marcaGrupo(m.marca ?? '').toLowerCase() === sel.toLowerCase();
 
   const cargarRecibidas = () => {
-    if (!esJefe) return;
+    if (usuario.rol === 'cliente') return;
     api.get<MotoResumen[]>('/motos')
       .then((ms) => setRecibidas(ms))
       .catch(() => {});
   };
-  useEffect(cargarRecibidas, [esJefe]);
+  useEffect(cargarRecibidas, [usuario.rol]);
 
   const alternar = (id: string) => setElegidas((e) => {
     const n = new Set(e);
@@ -113,10 +115,26 @@ export function Cotejar() {
     setCargando(true); setError(''); setReporte(undefined);
     const datos = new FormData();
     for (const a of archivos) datos.append('archivos', a);
+    for (const id of elegidas) datos.append('ids', id);
     if (marcaCruce) datos.append('marca', marcaCruce);
     try { setReporte(await api.enviar<Reporte>('POST', '/motos/cotejar', datos)); }
     catch (x) { setError((x as Error).message); }
     finally { setCargando(false); }
+  }
+
+  // El cruce en Excel: una hoja por documento (app/2563, app/2540, app/family) con los datos de cada uno.
+  async function exportarCotejo() {
+    setExportando(true); setError('');
+    try {
+      const datos = new FormData();
+      for (const a of archivos) datos.append('archivos', a);
+      for (const id of elegidas) datos.append('ids', id);
+      if (marcaCruce) datos.append('marca', marcaCruce);
+      const url = URL.createObjectURL(await api.blobPost('/motos/cotejar/exportar.xlsx', datos));
+      Object.assign(document.createElement('a'), { href: url, download: `cotejo-${new Date().toISOString().slice(0, 10)}.xlsx` }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch (x) { setError((x as Error).message); }
+    finally { setExportando(false); }
   }
 
   return (
@@ -127,7 +145,7 @@ export function Cotejar() {
         <p>Compare el inventario físico o del proveedor contra lo registrado en el sistema y encuentre las diferencias en segundos.</p>
       </header>
 
-      {esJefe && (() => {
+      {usuario.rol !== 'cliente' && (() => {
         const visibles = (todas ? recibidas : recibidas.filter((m) => m.estado === 'RECIBIDA')).filter((m) => porMarca(m, marcaVerif));
         return (
         <section className="tarjeta-cotejo verificacion">
@@ -144,7 +162,7 @@ export function Cotejar() {
               {marcasVerif.map((mc) => <button key={mc} type="button" className={`chip${marcaVerif === mc ? ' activo' : ''}`} onClick={() => setMarcaVerif(mc)}>{mc}</button>)}
             </div>
           )}
-          <p className="nota">Verifique cada moto físicamente contra su impronta y márquela. Las que valide quedan como <strong>Validadas</strong>; las que tengan la foto rechazada aparecen como <strong>Pendiente</strong> y primero hay que repetir la captura.</p>
+          <p className="nota">Verifique cada moto físicamente contra su impronta y márquela. Las que valide quedan como <strong>Validadas</strong>; las que tengan la foto rechazada aparecen como <strong>Pendiente</strong> y primero hay que repetir la captura. La selección también define qué motos entran en el cruce con los archivos.</p>
           {aviso && <p className="aviso" role="status">{aviso}</p>}
           {visibles.length === 0 ? (
             <p className="vacio">{todas ? 'No hay motos registradas.' : 'No hay motos recibidas esperando validación.'}</p>
@@ -152,22 +170,21 @@ export function Cotejar() {
             <>
               <label className="todas">
                 <input type="checkbox"
-                  checked={visibles.some((m) => m.estado === 'RECIBIDA') && visibles.filter((m) => m.estado === 'RECIBIDA').every((m) => elegidas.has(m.id))}
+                  checked={visibles.length > 0 && visibles.every((m) => elegidas.has(m.id))}
                   onChange={(e) => setElegidas((prev) => {
                     const n = new Set(prev);
                     for (const m of visibles) {
-                      if (m.estado !== 'RECIBIDA') continue;
                       if (e.target.checked) n.add(m.id); else n.delete(m.id);
                     }
                     return n;
                   })} />
-                Marcar todas las recibidas de la lista
+                Marcar todas las de la lista
               </label>
               <ul className="archivos">
                 {visibles.map((m) => (
                   <li key={m.id}>
                     <label className="elegir-moto" aria-label={`Elegir ${m.vin} para validar`}>
-                      <input type="checkbox" disabled={m.estado !== 'RECIBIDA'} checked={elegidas.has(m.id)} onChange={() => alternar(m.id)} />
+                      <input type="checkbox" checked={elegidas.has(m.id)} onChange={() => alternar(m.id)} />
                     </label>
                     <div className="archivo-datos">
                       <strong>{[m.marca, m.modelo].filter(Boolean).join(' ') || m.vin}</strong>
@@ -177,10 +194,12 @@ export function Cotejar() {
                   </li>
                 ))}
               </ul>
-              <button className="boton-cotejar" disabled={validando || !elegidas.size} onClick={validarSeleccion} type="button">
-                {validando && <span className="spinner" aria-hidden="true" />}
-                {validando ? 'Validando…' : `Validar seleccionadas${elegidas.size ? ` (${elegidas.size})` : ''}`}
-              </button>
+              {esJefe && (
+                <button className="boton-cotejar" disabled={validando || !elegidas.size} onClick={validarSeleccion} type="button">
+                  {validando && <span className="spinner" aria-hidden="true" />}
+                  {validando ? 'Validando…' : `Validar seleccionadas${elegidas.size ? ` (${elegidas.size})` : ''}`}
+                </button>
+              )}
             </>
           )}
         </section>
@@ -237,7 +256,7 @@ export function Cotejar() {
 
           <div className="tip" role="note">
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z" /></svg>
-            <p>Puede cargar hasta {MAX_ARCHIVOS} archivos a la vez — por ejemplo el Excel que exporta este sistema ya diligenciado a mano. El sistema encuentra solo la columna de chasis; si el archivo tiene columna de modelo, también avisa cuando no coincida.</p>
+            <p>Los documentos del cruce son el <strong>2540</strong> (inventario de vehículos) y el <strong>2563</strong> (vendidas — las facturas MTE) para todas las marcas; para <strong>Suzuki y Suzuki Cali</strong> también el <strong>family</strong> (despachos). No es obligatorio cargarlos todos — el sistema reconoce cada uno solo. Hasta {MAX_ARCHIVOS} archivos a la vez.</p>
           </div>
 
           {error && <p className="error" role="alert">{error}</p>}
@@ -252,10 +271,19 @@ export function Cotejar() {
             </div>
           )}
 
-          <button className="boton-cotejar" disabled={cargando || !archivos.length}>
+          <button className="boton-cotejar" disabled={cargando || !archivos.length || !elegidas.size}>
             {cargando && <span className="spinner" aria-hidden="true" />}
             {cargando ? 'Cotejando…' : 'Cotejar inventario'}
           </button>
+          {!cargando && (!archivos.length || !elegidas.size) && (
+            <p className="nota" role="note">
+              {!elegidas.size && !archivos.length
+                ? 'Para cotejar, primero marque las motos del inventario en la lista de arriba y cargue los archivos Excel.'
+                : !elegidas.size
+                  ? 'Falta marcar las motos del inventario en la lista de arriba.'
+                  : 'Falta cargar los archivos Excel del cruce.'}
+            </p>
+          )}
         </form>
       </section>
 
@@ -266,6 +294,29 @@ export function Cotejar() {
             <div><dt>Motos registradas</dt><dd>{reporte.enSistema}</dd></div>
             <div><dt>Coinciden exacto</dt><dd>{reporte.coinciden}</dd></div>
           </dl>
+
+          {!!reporte.documentos?.length && (
+            <ul className="documentos-cotejo" aria-label="Documentos reconocidos">
+              {reporte.documentos.map((d) => (
+                <li key={d.archivo}>
+                  <strong>{d.archivo}</strong>
+                  <span>{d.tipo === '2540' ? '2540 — inventario de vehículos' : d.tipo === '2563' ? '2563 — vendidas (facturas MTE)' : d.tipo === 'family' ? 'family — despachos Suzuki' : 'documento genérico'} · {d.filas} filas</span>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <div className="tip" role="note">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z" /></svg>
+            <p>Cómo leer el cruce: si una moto aparece en el <strong>2563</strong> es porque <strong>ya fue vendida</strong> (quedó factura MTE). Si aparece en el <strong>family</strong> está en orden; si <strong>no</strong> aparece en el family es porque <strong>aún no se ha hecho el proceso de tarjeta de venta</strong>.</p>
+          </div>
+
+          <div className="acciones">
+            <button type="button" className="boton principal" onClick={exportarCotejo} disabled={exportando}>
+              {exportando && <span className="spinner" aria-hidden="true" />}
+              {exportando ? 'Exportando…' : 'Exportar cotejo a Excel'}
+            </button>
+          </div>
 
           <section className="impronta mal">
             <header><h2>Sin verificar y ausentes del anexo ({reporte.faltanEnArchivo.length})</h2></header>

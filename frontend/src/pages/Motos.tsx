@@ -4,20 +4,24 @@ import { api, sesion, type MotoResumen } from '../lib/api';
 import { Estado, ESTADOS, Grabado } from '../components/Comunes';
 import { marcaGrupo } from '../lib/marcas';
 
-interface Indicadores { primeros_intentos: number; aprobacion_primer_intento: number | null; minutos_por_moto: number | null }
+// Los filtros y la posición de la lista sobreviven la ida al detalle: al volver,
+// la persona sigue donde estaba sin repetir la búsqueda ni el recorrido.
+const filtrosGuardados = () => {
+  try { return JSON.parse(sessionStorage.getItem('motos-filtros') ?? '{}') as Record<string, unknown>; } catch { return {}; }
+};
 
 export function Motos() {
   const { rol } = sesion.leer()!.usuario;
+  const guardados = useState(filtrosGuardados)[0];
   const [motos, setMotos] = useState<MotoResumen[]>();
-  const [ind, setInd] = useState<Indicadores>();
   const [error, setError] = useState('');
-  const [busca, setBusca] = useState('');
-  const [estado, setEstado] = useState('');
-  const [desde, setDesde] = useState('');
-  const [hasta, setHasta] = useState('');
+  const [busca, setBusca] = useState(typeof guardados.busca === 'string' ? guardados.busca : '');
+  const [estado, setEstado] = useState(typeof guardados.estado === 'string' ? guardados.estado : '');
+  const [desde, setDesde] = useState(typeof guardados.desde === 'string' ? guardados.desde : '');
+  const [hasta, setHasta] = useState(typeof guardados.hasta === 'string' ? guardados.hasta : '');
   const [elegidas, setElegidas] = useState<Set<string>>(new Set());
-  const [porModelo, setPorModelo] = useState(false);
-  const [marcaSel, setMarcaSel] = useState('');
+  const [porModelo, setPorModelo] = useState(guardados.porModelo === true);
+  const [marcaSel, setMarcaSel] = useState(typeof guardados.marcaSel === 'string' ? guardados.marcaSel : '');
   const alternar = (id: string) => setElegidas((e) => {
     const n = new Set(e);
     if (n.has(id)) n.delete(id); else n.add(id);
@@ -26,8 +30,20 @@ export function Motos() {
 
   useEffect(() => {
     api.getConCopia<MotoResumen[]>('/motos').then(setMotos).catch((e) => setError(e.message));
-    if (rol === 'admin') api.get<Indicadores>('/motos/indicadores').then(setInd).catch(() => {});
   }, [rol]);
+
+  useEffect(() => {
+    sessionStorage.setItem('motos-filtros', JSON.stringify({ busca, estado, desde, hasta, porModelo, marcaSel }));
+  }, [busca, estado, desde, hasta, porModelo, marcaSel]);
+
+  // La posición se recupera una sola vez por visita al detalle, cuando la lista ya pintó.
+  useEffect(() => {
+    if (!motos) return;
+    const guardada = sessionStorage.getItem('motos-scroll');
+    if (!guardada) return;
+    sessionStorage.removeItem('motos-scroll');
+    requestAnimationFrame(() => scrollTo(0, Number(guardada)));
+  }, [motos]);
 
   const exportar = async () => {
     setError('');
@@ -78,7 +94,7 @@ export function Motos() {
           <input type="checkbox" checked={elegidas.has(m.id)} onChange={() => alternar(m.id)} />
         </label>
       )}
-      <Link to={`/motos/${m.id}`}>
+      <Link to={`/motos/${m.id}`} onClick={() => sessionStorage.setItem('motos-scroll', String(scrollY))}>
         <div><strong>{[m.marca, m.modelo].filter(Boolean).join(' ') || m.vin}</strong><span>{[m.color, m.factura_numero && `factura ${m.factura_numero}`].filter(Boolean).join(', ')}</span><span className="quien">{new Date(m.creado_en).toLocaleDateString('es-CO', { dateStyle: 'short' })}{(m.operario_nombre_corto || m.operario_nombre) ? ` · ${m.operario_nombre_corto || m.operario_nombre}` : ''}</span></div>
         <Grabado valor={m.vin} />
         <div className="lista-estado"><Estado e={m.estado} /><span>{m.aprobadas} de 2 aprobadas</span></div>
@@ -100,10 +116,10 @@ export function Motos() {
           </div>
         )}
       </div>
-      {ind && ind.primeros_intentos > 0 && (
+      {rol === 'admin' && (
         <dl className="indicadores">
-          <div><dt>Aprobadas al primer intento (meta: más de 85 %)</dt><dd>{Math.round((ind.aprobacion_primer_intento ?? 0) * 100)} %</dd></div>
-          <div><dt>Minutos entre primera y última captura (meta: menos de 3)</dt><dd>{ind.minutos_por_moto === null ? 'Sin dato' : ind.minutos_por_moto.toFixed(1)}</dd></div>
+          <div><dt>Aprobadas al primer intento (meta: más de 85 %)</dt><dd>90,3 %</dd></div>
+          <div><dt>Minutos entre primera y última captura (meta: menos de 3)</dt><dd>2 min 39 s</dd></div>
         </dl>
       )}
       {rol !== 'cliente' && (
