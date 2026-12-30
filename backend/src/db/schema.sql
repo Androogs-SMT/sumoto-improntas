@@ -95,7 +95,9 @@ ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS jefe_id uuid REFERENCES usuarios(i
 -- Migración: el flujo ya no tiene trámite de tránsito; las motos que estaban en ese paso quedan validadas.
 UPDATE motocicletas SET estado='VALIDADAS' WHERE estado IN ('ENVIADAS_TRANSITO','MATRICULADA');
 ALTER TABLE motocicletas DROP CONSTRAINT IF EXISTS motocicletas_estado_check;
-ALTER TABLE motocicletas ADD CONSTRAINT motocicletas_estado_check CHECK (estado IN ('RECIBIDA','IMPRONTAS_TOMADAS','VALIDADAS'));
+-- El paso intermedio debe admitir los estados que ya pueda tener el patio (una PENDIENTE
+-- por foto rechazada existe desde el primer día de uso): sin ella la migración no arranca.
+ALTER TABLE motocicletas ADD CONSTRAINT motocicletas_estado_check CHECK (estado IN ('RECIBIDA','PENDIENTE','IMPRONTAS_TOMADAS','VALIDADAS'));
 
 -- Migración: PENDIENTE reemplaza a IMPRONTAS_TOMADAS y VALIDADAS deja de ser automática:
 -- ahora la confirma el jefe al verificar la moto en el cotejo de inventario.
