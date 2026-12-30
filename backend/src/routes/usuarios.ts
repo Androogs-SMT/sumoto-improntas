@@ -29,46 +29,64 @@ usuarios.get('/me', (req, res) => {
   res.json({ id: u.id, nombre: u.nombre, email: u.email, rol: u.rol, marcas: u.marcas ?? [] });
 });
 
-usuarios.get('/', permitir('admin', 'operario'), async (req, res) => {
+usuarios.get('/', permitir('admin', 'operario', 'jefe'), async (req, res) => {
   const u = req.usuario;
   const campos = 'id,nombre,email,rol,activo,marcas';
-  if (u.rol !== 'admin') {
+  if (u.rol === 'operario') {
     // El asesor solo ve los clientes activos: los necesita para asociarlos a las ventas que registra.
     res.json(await q(`SELECT ${campos} FROM usuarios WHERE concesionario_id=$1 AND rol='cliente' AND activo ORDER BY nombre`, [u.concesionario_id]));
     return;
   }
-  if (u.marcas?.length) {
+  if (u.rol === 'jefe') {
     // La jefatura es implícita en la marca: el jefe ve los asesores de sus marcas (para 'Suzuki Cali'
     // solo ese equipo; 'Suzuki' y 'Suzuki Cali' no se cruzan porque son elementos distintos).
     // La lista es de asesores y clientes: otro jefe o administrador NUNCA aparece,
     // aunque comparta marca (dos jefes Suzuki, por ejemplo, no se ven entre sí).
     res.json(await q(`SELECT ${campos} FROM usuarios WHERE concesionario_id=$1
-      AND ((rol='operario' AND marcas && $2::text[]) OR (rol='cliente' AND activo)) ORDER BY nombre`, [u.concesionario_id, u.marcas]));
+      AND ((rol='operario' AND marcas && $2::text[]) OR (rol='cliente' AND activo)) ORDER BY nombre`, [u.concesionario_id, u.marcas ?? []]));
     return;
   }
-  // El administrador maestro (sin marcas) es el único que ve a todo el mundo.
+  // El administrador ve a todo el mundo, tenga o no marcas asignadas:
+  // las marcas le acotan el inventario, no la gestión del personal.
   res.json(await q(`SELECT ${campos} FROM usuarios WHERE concesionario_id=$1 ORDER BY nombre`, [u.concesionario_id]));
 });
 
-// Solo el administrador maestro (sin marcas asignadas) crea y edita administradores y operarios.
-// Los jefes comerciales son admin con marcas: administran el inventario de sus marcas, no los usuarios.
-const maestro = (u: { rol: string; marcas?: string[] | null }) => u.rol === 'admin' && !u.marcas?.length;
+/** El usuario de entrada se deriva del nombre: primera palabra + segunda palabra, sin tildes
+ *  ni caracteres raros (johana.pena para "Johana Peña Cardona"). Si ya existe, un número lo distingue. */
+function correoDesdeNombre(nombre: string) {
+  const partes = nombre.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+    .replace(/[^a-z\s]/g, ' ').trim().split(/\s+/).filter(Boolean);
+  return [partes[0], partes[1]].filter(Boolean).join('.');
+}
 
-usuarios.post('/', permitir('admin', 'operario'), async (req, res) => {
+async function correoLibre(base: string) {
+  for (let i = 0; ; i++) {
+    const usuario = i ? `${base}${i + 1}` : base;
+    const [existe] = await q('SELECT 1 FROM usuarios WHERE email=$1', [`${usuario}@sumoto.com.co`]);
+    if (!existe) return `${usuario}@sumoto.com.co`;
+  }
+}
+
+// Solo los administradores crean y editan usuarios — los tres roles del equipo: administrador,
+// jefe comercial y asesor. El jefe comercial administra el inventario de sus marcas, no el personal.
+usuarios.post('/', permitir('admin'), async (req, res) => {
   const d = z.object({
-    nombre: z.string().trim().min(3), email: z.string().email(), password: z.string().min(6),
-    rol: z.enum(['admin', 'operario', 'cliente']), marcas: z.array(z.string().trim().min(1)).max(30).default([]),
+    nombre: z.string().trim().min(3), email: z.string().email().optional(),
+    cedula: z.string().trim().min(6).optional(), password: z.string().min(6).optional(),
+    rol: z.enum(['admin', 'jefe', 'operario']), marcas: z.array(z.string().trim().min(1)).max(30).default([]),
   }).parse(req.body);
-  if (d.rol !== 'cliente' && !maestro(req.usuario)) throw new ErrorHttp(403, 'Solo el administrador maestro puede crear operarios y administradores.');
-  // Las marcas tienen sentido en operarios (lo que registran) y en admins (las marcas de su jefatura).
-  const marcas = d.rol === 'cliente' ? [] : [...new Set(d.marcas)];
-  const [u] = await q(`INSERT INTO usuarios (nombre,email,password_hash,rol,marcas,concesionario_id) VALUES ($1,$2,$3,$4,$5,$6)
-    RETURNING id,nombre,email,rol,activo,marcas`, [d.nombre, d.email.toLowerCase(), await bcrypt.hash(d.password, 12), d.rol, marcas, req.usuario.concesionario_id]);
+  const clave = d.cedula ?? d.password;
+  if (!clave) throw new ErrorHttp(400, 'Falta la cédula: será la clave de ingreso.');
+  if (d.rol === 'jefe' && !d.marcas.length) throw new ErrorHttp(400, 'El jefe comercial necesita al menos una marca: sin ella no tendría inventario que administrar.');
+  const correo = d.email?.toLowerCase() ?? await correoLibre(correoDesdeNombre(d.nombre));
+  const partes = d.nombre.trim().split(/\s+/);
+  const corto = partes.slice(0, 2).join(' ');
+  const [u] = await q(`INSERT INTO usuarios (nombre,nombre_corto,email,password_hash,rol,marcas,concesionario_id) VALUES ($1,$2,$3,$4,$5,$6,$7)
+    RETURNING id,nombre,email,rol,activo,marcas`, [d.nombre, corto, correo, await bcrypt.hash(clave, 12), d.rol, [...new Set(d.marcas)], req.usuario.concesionario_id]);
   res.status(201).json(u);
 });
 
 usuarios.patch('/:id', permitir('admin'), async (req, res) => {
-  if (!maestro(req.usuario)) throw new ErrorHttp(403, 'Solo el administrador maestro puede editar usuarios.');
   const d = z.object({
     activo: z.boolean().optional(),
     marcas: z.array(z.string().trim().min(1)).max(30).optional(),

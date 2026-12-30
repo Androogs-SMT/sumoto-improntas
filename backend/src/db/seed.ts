@@ -143,12 +143,34 @@ for (const [usuario, nombreCrudo, cedula, marcas] of JEFES) {
   const [existe] = await q('SELECT 1 FROM usuarios WHERE email=$1', [correo]);
   if (existe) {
     await q('UPDATE usuarios SET nombre=$1, nombre_corto=$3 WHERE email=$2 AND (nombre<>$1 OR nombre_corto IS DISTINCT FROM $3)', [nombre, correo, corto]);
+    await q("UPDATE usuarios SET rol='jefe' WHERE email=$1 AND rol='admin' AND marcas<>'{}'", [correo]);
+    continue;
+  }
+  await q(`INSERT INTO usuarios (nombre,nombre_corto,email,password_hash,rol,marcas,concesionario_id) VALUES ($1,$2,$3,$4,'jefe',$5,$6)`,
+    [nombre, corto, correo, await bcrypt.hash(cedula, 12), marcas, c.id]);
+}
+console.log(`${JEFES.length} jefes comerciales verificados (inventario de sus marcas, clave: su cédula).`);
+
+// Administradores sembrados con cédula: gestionan usuarios como todo administrador. Con marcas
+// asignadas su inventario queda acotado a ellas; sin marcas lo ven todo (como los maestros, pero
+// con la cédula como clave en vez de la clave de la variable de entorno). Si las marcas o el rol
+// se editan a mano en Usuarios, la siembra no los sobrescribe.
+const ADMINISTRADORES: [string, string, string, string[]][] = [
+  ['johana.pena', 'Johana Peña|Cardona', '31575904', ['AKT']],
+  ['yenny.galvis', 'Yenny Galvis', '66657305', []],
+];
+for (const [usuario, nombreCrudo, cedula, marcas] of ADMINISTRADORES) {
+  const { nombre, corto } = partir(nombreCrudo);
+  const correo = `${usuario}@sumoto.com.co`;
+  const [existe] = await q('SELECT 1 FROM usuarios WHERE email=$1', [correo]);
+  if (existe) {
+    await q('UPDATE usuarios SET nombre=$1, nombre_corto=$3 WHERE email=$2 AND (nombre<>$1 OR nombre_corto IS DISTINCT FROM $3)', [nombre, correo, corto]);
     continue;
   }
   await q(`INSERT INTO usuarios (nombre,nombre_corto,email,password_hash,rol,marcas,concesionario_id) VALUES ($1,$2,$3,$4,'admin',$5,$6)`,
     [nombre, corto, correo, await bcrypt.hash(cedula, 12), marcas, c.id]);
 }
-console.log(`${JEFES.length} jefes comerciales verificados (admin de sus marcas, clave: su cédula).`);
+console.log(`${ADMINISTRADORES.length} administradores sembrados verificados (clave: su cédula).`);
 
 // Corrección única (una sola vez por base): TVS se agrega a las cuentas del centro Auteco y
 // el jefe Benitez recibe Bajaj y Honda. Solo se aplica a quien conserve exactamente las marcas

@@ -1,4 +1,4 @@
-export type Rol = 'admin' | 'operario' | 'cliente';
+export type Rol = 'admin' | 'operario' | 'cliente' | 'jefe';
 export interface Usuario { id: string; nombre: string; email: string; rol: Rol; marcas?: string[] }
 export type Tipo = 'CHASIS' | 'MOTOR';
 export interface Impronta {

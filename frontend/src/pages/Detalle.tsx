@@ -95,7 +95,7 @@ export function Detalle() {
             ))}
             <div className="acciones">
               {interno && <button className={`boton ${ok ? '' : 'principal'}`} onClick={() => setCaptura({ tipo })}>{vigente ? 'Repetir captura' : 'Tomar impronta'}</button>}
-              {usuario.rol === 'admin' && vigente?.discrepancia && vigente.calidad === 'APROBADA' && (
+              {(usuario.rol === 'admin' || usuario.rol === 'jefe') && vigente?.discrepancia && vigente.calidad === 'APROBADA' && (
                 <button className="boton" onClick={() => { const motivo = prompt('Verifique la moto físicamente. ¿Por qué se acepta esta lectura? (mínimo 10 caracteres)'); if (motivo) accion(() => api.enviar('POST', `/motos/${id}/improntas/${vigente.id}/resolver`, { motivo })); }}>Aceptar diferencia</button>
               )}
             </div>

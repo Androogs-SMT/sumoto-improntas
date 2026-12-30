@@ -22,17 +22,20 @@ motos.use(autenticar);
 async function alcance(u: Usuario, desde = 1) {
   const p: unknown[] = [u.concesionario_id];
   let sql = `m.concesionario_id=$${desde}`;
-  if (u.rol !== 'admin') {
+  if (u.rol === 'operario' || u.rol === 'cliente') {
     p.push(u.id);
     sql += ` AND m.${u.rol === 'operario' ? 'operario_id' : 'cliente_id'}=$${desde + 1}`;
   } else if (u.marcas?.length) {
-    // Jefe comercial: ve y exporta únicamente las motos de sus marcas.
-    // El administrador sin marcas asignadas es el maestro: lo ve todo.
+    // Jefe comercial o administrador con acceso limitado: ven y exportan únicamente las motos
+    // de sus marcas. El administrador sin marcas asignadas lo ve todo.
     // Las marcas efectivas incluyen las submarcas de cualquier marca madre (Auteco cubre TVS, Zontes…).
     // La jefatura es implícita en la marca: 'Suzuki Cali' y 'Suzuki' son territorios distintos sin
     // asignación alguna; las motos que registra el propio jefe entran solas porque llevan su marca.
     p.push(marcasEfectivas(u.marcas));
     sql += ` AND lower(trim(m.marca)) = ANY($${desde + 1}::text[])`;
+  } else if (u.rol === 'jefe') {
+    // Un jefe sin marcas es una cuenta mal configurada: mejor que no vea nada a que vea de más.
+    sql += ' AND false';
   }
   return { sql, p };
 }
@@ -52,8 +55,8 @@ const historial = (c: pg.PoolClient, moto: string, usuario: string, accion: stri
 async function recalcular(c: pg.PoolClient, moto: string, usuario: string) {
   const { rows } = await c.query('SELECT tipo,calidad,discrepancia FROM improntas WHERE motocicleta_id=$1 AND vigente', [moto]);
   const nuevo = estadoSegunImprontas(rows);
-  // VALIDADAS es manual (la confirma el jefe en el cotejo): el recálculo nunca la sube ni la baja.
-  const r = await c.query(`UPDATE motocicletas SET estado=$1 WHERE id=$2 AND estado<>$1 AND estado<>'VALIDADAS'`, [nuevo, moto]);
+  // VALIDADAS y VENDIDA las pone el jefe en el cotejo y son finales: el recálculo nunca las toca.
+  const r = await c.query(`UPDATE motocicletas SET estado=$1 WHERE id=$2 AND estado<>$1 AND estado NOT IN ('VALIDADAS','VENDIDA')`, [nuevo, moto]);
   if (r.rowCount) await historial(c, moto, usuario, `ESTADO_${nuevo}`);
 }
 
@@ -102,7 +105,7 @@ function fechaExcel(d: Date | string | null) {
 
 /** Inventario en Excel para cotejar con el físico: se eligen las motos en el listado y se exportan solo esas.
  *  El alcance por rol se mantiene aunque lleguen ids ajenos: el operario nunca exporta lo que no ve. */
-motos.post('/exportar.xlsx', permitir('admin', 'operario'), async (req, res) => {
+motos.post('/exportar.xlsx', permitir('admin', 'operario', 'jefe'), async (req, res) => {
   const a = await alcance(req.usuario);
   const { ids } = z.object({ ids: z.array(z.string().uuid()).max(500).optional() }).parse(req.body ?? {});
   let sql = `SELECT m.*, c.nombre AS cliente_nombre, o.nombre AS operario_nombre
@@ -203,7 +206,7 @@ const aJpeg = (b: Buffer) => sharp(b, { limitInputPixels: 40_000_000 }).rotate()
 const limiteLectura = rateLimit({ windowMs: 60_000, limit: 30, message: { error: 'Demasiadas lecturas seguidas. Espere un momento y reintente.' } });
 
 /** Lectura en vivo durante el registro: no guarda nada, solo informa lo que el OCR ve. */
-motos.post('/lectura', permitir('admin', 'operario'), limiteLectura, subir.fields([{ name: 'foto', maxCount: 1 }]), async (req, res) => {
+motos.post('/lectura', permitir('admin', 'operario', 'jefe'), limiteLectura, subir.fields([{ name: 'foto', maxCount: 1 }]), async (req, res) => {
   const d = z.object({ tipo: z.enum(TIPOS) }).parse(req.body);
   const archivos = req.files as Record<string, Express.Multer.File[]> | undefined;
   const archivo = archivos?.foto?.[0];
@@ -219,7 +222,7 @@ motos.post('/lectura', permitir('admin', 'operario'), limiteLectura, subir.field
 
 /** El jefe comercial verifica las motos recibidas en el cotejo y las marca validadas.
  *  Solo pasan las que están en RECIBIDA: una PENDIENTE tiene la foto rechazada y primero hay que retomar. */
-motos.post('/validar', permitir('admin'), async (req, res) => {
+motos.post('/validar', permitir('admin', 'jefe'), async (req, res) => {
   const { ids } = z.object({ ids: z.array(z.string().uuid()).min(1).max(500) }).parse(req.body);
   const a = await alcance(req.usuario, 2);
   const validadas = await tx(async (c) => {
@@ -274,8 +277,8 @@ function idsDelBody(body: unknown): string[] {
  *  sin selección (uso directo del API) se mantiene el alcance completo filtrable por marca. */
 async function motosDelCotejo(u: Usuario, ids: string[], marca?: string) {
   const a = await alcance(u);
-  let sql = `SELECT m.numero_chasis,m.numero_motor,m.marca,m.modelo,m.vin,m.creado_en,m.estado,o.nombre AS operario_nombre
-    FROM motocicletas m JOIN usuarios o ON o.id=m.operario_id WHERE ${a.sql}`;
+  let sql = `SELECT m.id,m.numero_chasis,m.numero_motor,m.marca,m.modelo,m.vin,m.creado_en,m.estado,o.nombre AS operario_nombre
+    FROM motocicletas m JOIN usuarios o ON o.id=m.operario_id WHERE ${a.sql} AND m.estado<>'VENDIDA'`;
   const p = [...a.p];
   if (ids.length) {
     // La selección nunca amplía el alcance: ids ajenos simplemente no cruzan.
@@ -289,7 +292,7 @@ async function motosDelCotejo(u: Usuario, ids: string[], marca?: string) {
   return q(sql, p);
 }
 
-motos.post('/cotejar', permitir('admin', 'operario'), subirExcel.array('archivos', 5), async (req, res) => {
+motos.post('/cotejar', permitir('admin', 'operario', 'jefe'), subirExcel.array('archivos', 5), async (req, res) => {
   const archivos = req.files as Express.Multer.File[] | undefined;
   if (!archivos?.length) throw new ErrorHttp(400, 'Adjunte al menos un archivo Excel (.xlsx).');
   // Un inventario físico es de una sola marca: si llega, el cruce se acota a ella.
@@ -329,6 +332,37 @@ motos.post('/cotejar', permitir('admin', 'operario'), subirExcel.array('archivos
     }
     if (!parecido) faltanEnSistema.push({ chasis, modelo: f.modelo, archivo: f.archivo });
   }
+  // La moto que aparece en el 2563 ya fue vendida: la factura es la prueba final y no hay
+  // nada que verificar físicamente — pasa a VENDIDA sea cual sea su estado. Cruza por chasis
+  // y, cuando no coincide, por el número de motor (las carenadas solo tienen esa evidencia).
+  const en2563 = new Map<string, FilaDoc>();
+  const motores2563 = new Map<string, FilaDoc>();
+  for (const d of docs) {
+    if (d.tipo !== '2563') continue;
+    for (const f of d.filas) {
+      if (!en2563.has(f.chasis)) en2563.set(f.chasis, f);
+      const mot = normalizar(f.datos['Motor'] ?? '');
+      if (mot && !motores2563.has(mot)) motores2563.set(mot, f);
+    }
+  }
+  const vendidas: { chasis: string; factura: string; cliente: string }[] = [];
+  const porMarcar: { id: string; chasis: string; factura: string; cliente: string }[] = [];
+  for (const m of registradas) {
+    const nc = normalizar(m.numero_chasis ?? '');
+    const nm = normalizar(m.numero_motor ?? '');
+    const fila = (nc && en2563.get(nc)) || (nm ? motores2563.get(nm) : undefined);
+    if (fila) porMarcar.push({ id: m.id, chasis: nc || nm, factura: fila.datos['Factura'] ?? '', cliente: fila.datos['Cliente'] ?? '' });
+  }
+  if (porMarcar.length) {
+    await tx(async (c) => {
+      for (const v of porMarcar) {
+        const r = await c.query(`UPDATE motocicletas SET estado='VENDIDA' WHERE id=$1 AND estado<>'VENDIDA'`, [v.id]);
+        if (r.rowCount) await historial(c, v.id, req.usuario.id, 'VENDIDA', `Aparece en el 2563 del cotejo${v.factura ? `, factura ${v.factura}` : ''}`);
+      }
+    });
+    for (const v of porMarcar) vendidas.push({ chasis: v.chasis, factura: v.factura, cliente: v.cliente });
+  }
+
   // Lo registrado que no sale en el anexo se reparte por la evidencia física, que es lo que manda:
   // - faltanEnArchivo: nadie la verificó en el patio y el anexo tampoco la respalda — máxima
   //   prioridad, hay que salir a buscarla.
@@ -342,7 +376,7 @@ motos.post('/cotejar', permitir('admin', 'operario'), subirExcel.array('archivos
     archivos: archivos.length, filasLeidas: leidas.length,
     enArchivo: vistos.size, enSistema: enSistema.size,
     coinciden: vistos.size - faltanEnSistema.length - parecidos.length,
-    faltanEnSistema, faltanEnArchivo, verificadasSinAnexo, noCoinciden, parecidos,
+    faltanEnSistema, faltanEnArchivo, verificadasSinAnexo, noCoinciden, parecidos, vendidas,
     documentos: docs.map((d) => ({ archivo: d.archivo, tipo: d.tipo, filas: d.filas.length })),
   });
 });
@@ -350,7 +384,7 @@ motos.post('/cotejar', permitir('admin', 'operario'), subirExcel.array('archivos
 /** El cotejo en Excel: una hoja por tipo de documento cargado (app/2563, app/2540, app/family).
  *  Cada hoja es el cruce completo —las motos seleccionadas en la app contra las filas del documento—
  *  con los datos propios de cada uno: la factura MTE del 2563, la bodega del 2540, la remisión del family. */
-motos.post('/cotejar/exportar.xlsx', permitir('admin', 'operario'), subirExcel.array('archivos', 5), async (req, res) => {
+motos.post('/cotejar/exportar.xlsx', permitir('admin', 'operario', 'jefe'), subirExcel.array('archivos', 5), async (req, res) => {
   const archivos = req.files as Express.Multer.File[] | undefined;
   if (!archivos?.length) throw new ErrorHttp(400, 'Adjunte al menos un archivo Excel (.xlsx).');
   const { marca } = z.object({ marca: z.string().trim().min(1).max(60).optional() }).parse(req.body ?? {});
@@ -440,7 +474,7 @@ motos.post('/cotejar/exportar.xlsx', permitir('admin', 'operario'), subirExcel.a
 
 /** Registro con cámara: llegan los datos ya confirmados por el asesor y las fotos en una sola petición.
  *  La del chasis es la normal; si el carenado la imposibilita, basta la del motor — pero al menos una va. */
-motos.post('/', permitir('admin', 'operario'), subir.fields([{ name: 'foto_chasis', maxCount: 1 }, { name: 'foto_motor', maxCount: 1 }]), async (req, res) => {
+motos.post('/', permitir('admin', 'operario', 'jefe'), subir.fields([{ name: 'foto_chasis', maxCount: 1 }, { name: 'foto_motor', maxCount: 1 }]), async (req, res) => {
   const d = Moto.parse(req.body);
   await validarCliente(req.usuario, d.cliente_id);
   // Un chasis solo se registra una vez: el primer registro manda y el duplicado se descarta.
@@ -510,7 +544,7 @@ motos.post('/', permitir('admin', 'operario'), subir.fields([{ name: 'foto_chasi
 
 /** Edición de los datos del registro. El asesor solo las motos que creó; el jefe, las de sus marcas.
  *  El chasis y el motor no se editan a mano: se corrigen con una retoma (la foto manda). */
-motos.patch('/:id', permitir('admin', 'operario'), async (req, res) => {
+motos.patch('/:id', permitir('admin', 'operario', 'jefe'), async (req, res) => {
   const m = await motoVisible(req.usuario, req.params.id as string);
   const d = z.object({
     vin: z.string().optional(), marca: z.string().optional(), modelo: z.string().optional(), color: z.string().optional(),
@@ -571,7 +605,7 @@ motos.get('/:id', async (req, res) => {
   res.json({ ...m, improntas, historial: eventos });
 });
 
-motos.patch('/:id/cliente', permitir('admin', 'operario'), async (req, res) => {
+motos.patch('/:id/cliente', permitir('admin', 'operario', 'jefe'), async (req, res) => {
   const m = await motoVisible(req.usuario, req.params.id as string);
   const { cliente_id } = z.object({ cliente_id: z.string().uuid() }).parse(req.body);
   await validarCliente(req.usuario, cliente_id);
@@ -582,7 +616,7 @@ motos.patch('/:id/cliente', permitir('admin', 'operario'), async (req, res) => {
   res.status(204).end();
 });
 
-motos.post('/:id/improntas', permitir('admin', 'operario'), subir.fields([{ name: 'foto', maxCount: 1 }, { name: 'contexto', maxCount: 1 }]), async (req, res) => {
+motos.post('/:id/improntas', permitir('admin', 'operario', 'jefe'), subir.fields([{ name: 'foto', maxCount: 1 }, { name: 'contexto', maxCount: 1 }]), async (req, res) => {
   const m = await motoVisible(req.usuario, req.params.id as string);
   const d = z.object({ tipo: z.enum(TIPOS), captura_id: z.string().uuid(), tomada_en: z.coerce.date().optional() }).parse(req.body);
   const archivos = req.files as Record<string, Express.Multer.File[]> | undefined;
@@ -652,7 +686,7 @@ motos.post('/:id/improntas', permitir('admin', 'operario'), subir.fields([{ name
 });
 
 /** Un admin puede resolver una discrepancia tras verificar físicamente, dejando el motivo. */
-motos.post('/:id/improntas/:impronta/resolver', permitir('admin'), async (req, res) => {
+motos.post('/:id/improntas/:impronta/resolver', permitir('admin', 'jefe'), async (req, res) => {
   const m = await motoVisible(req.usuario, req.params.id as string);
   const { motivo } = z.object({ motivo: z.string().trim().min(10) }).parse(req.body);
   await tx(async (c) => {
@@ -678,7 +712,7 @@ motos.get('/:id/improntas/:impronta/:cual', async (req, res) => {
   res.type('image/jpeg').set('Cache-Control', 'private, no-store').send(await leer(llave));
 });
 
-motos.get('/:id/expediente.pdf', permitir('admin', 'operario'), async (req, res) => {
+motos.get('/:id/expediente.pdf', permitir('admin', 'operario', 'jefe'), async (req, res) => {
   const m = await motoVisible(req.usuario, req.params.id as string);
   if (m.estado !== 'VALIDADAS') throw new ErrorHttp(409, 'El expediente se genera cuando las improntas están validadas.');
   const improntas = await q(`SELECT i.*, u.nombre AS tomada_por FROM improntas i JOIN usuarios u ON u.id=i.usuario_id

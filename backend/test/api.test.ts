@@ -68,13 +68,21 @@ after(() => pool.end());
 test('reglas puras', () => {
   assert.equal(normalizar(' ab-12 o0 '), 'AB12O0');
   const ok = (tipo: any) => ({ tipo, calidad: 'APROBADA' as const, discrepancia: false });
-  // solo el chasis manda: aprobado queda RECIBIDA (espera al jefe); rechazado o con discrepancia queda PENDIENTE
+  // basta una evidencia buena de chasis o de motor: aprobada queda RECIBIDA (espera al jefe);
+  // si toda la evidencia salió rechazada o con discrepancia queda PENDIENTE hasta la retoma
   assert.equal(estadoSegunImprontas([]), 'RECIBIDA');
   assert.equal(estadoSegunImprontas([ok('CHASIS')]), 'RECIBIDA');
   assert.equal(estadoSegunImprontas([ok('CHASIS'), ok('MOTOR')]), 'RECIBIDA');
   assert.equal(estadoSegunImprontas([{ ...ok('CHASIS'), calidad: 'RECHAZADA' as const }]), 'PENDIENTE');
   assert.equal(estadoSegunImprontas([{ ...ok('CHASIS'), discrepancia: true }]), 'PENDIENTE');
-  assert.equal(estadoSegunImprontas([ok('MOTOR')]), 'RECIBIDA'); // el motor solo no cambia nada
+  assert.equal(estadoSegunImprontas([ok('MOTOR')]), 'RECIBIDA'); // la carenada con el motor bien tomado entra al inventario
+  // el motor rescata: un chasis malo no deja pendiente a una moto con el motor bien tomado
+  assert.equal(estadoSegunImprontas([{ ...ok('CHASIS'), calidad: 'RECHAZADA' as const }, ok('MOTOR')]), 'RECIBIDA');
+  assert.equal(estadoSegunImprontas([{ ...ok('CHASIS'), discrepancia: true }, ok('MOTOR')]), 'RECIBIDA');
+  // pero si el motor también salió malo no hay rescate: pendiente hasta repetir la captura
+  assert.equal(estadoSegunImprontas([{ ...ok('CHASIS'), calidad: 'RECHAZADA' as const }, { ...ok('MOTOR'), calidad: 'RECHAZADA' as const }]), 'PENDIENTE');
+  assert.equal(estadoSegunImprontas([{ ...ok('MOTOR'), calidad: 'RECHAZADA' as const }]), 'PENDIENTE');
+  assert.equal(estadoSegunImprontas([{ ...ok('CHASIS'), calidad: 'RECHAZADA' as const }, { ...ok('MOTOR'), discrepancia: true }]), 'PENDIENTE');
   // el extractor del OCR une fragmentos separados por espacios y prefiere mezcla de letras y dígitos
   assert.equal(mejorNumero('7 ZZ CAEN 0 4 4\nSENS N'), '7ZZCAEN044');
   assert.equal(mejorNumero('ruido sin nada util'), '');
@@ -130,7 +138,9 @@ test('registro sin foto del motor: queda validada solo con el chasis', async () 
 });
 
 test('foto borrosa en el registro: impronta rechazada y retoma necesaria', async () => {
-  const r = await registrar('op1', { chasis: borrosa, extra: { vin: 'TESTVN12345678904', factura_numero: 'F-4' } });
+  // Sin motor tomado: si lo hubiera (y saliera bueno) la regla del rescate la recibiría —
+  // esta prueba es del caso en que la única evidencia es la foto mala del chasis.
+  const r = await registrar('op1', { chasis: borrosa, motor: null, extra: { vin: 'TESTVN12345678904', factura_numero: 'F-4' } });
   assert.equal(r.status, 201, r.text);
   const m2 = r.body.id;
   const m = (await api('op1').get(`/api/motos/${m2}`)).body;
@@ -190,7 +200,7 @@ test('validación del jefe en el cotejo: solo admin y solo motos recibidas', asy
   assert.equal((await api('op1').get(`/api/motos/${id}`)).body.estado, 'VALIDADAS');
   // Ya validada no se vuelve a contar; una PENDIENTE no se puede validar sin retomar.
   assert.equal((await api('admin').post('/api/motos/validar').send({ ids: [id] })).body.validadas, 0);
-  const pend = await registrar('op1', { chasis: borrosa, extra: { vin: 'PENDIENTEVIN1234', numero_chasis: 'CHPEND001AA', marca: 'Bajaj' } });
+  const pend = await registrar('op1', { chasis: borrosa, motor: null, extra: { vin: 'PENDIENTEVIN1234', numero_chasis: 'CHPEND001AA', marca: 'Bajaj' } });
   assert.equal(pend.status, 201, pend.text);
   assert.equal((await api('admin').post('/api/motos/validar').send({ ids: [pend.body.id] })).body.validadas, 0);
 });
@@ -274,7 +284,7 @@ test('jefe comercial: ve las motos y asesores de sus marcas, no lo demás; no ge
   const hash = await bcrypt.hash(clave, 4);
   const [c] = await q('SELECT id FROM concesionarios LIMIT 1');
   await q("INSERT INTO usuarios (nombre,email,password_hash,rol,marcas,concesionario_id) VALUES ('Asesor Hero','ophero@t.co',$1,'operario',$2,$3)", [hash, ['Hero', 'Fratelli'], c.id]);
-  await q("INSERT INTO usuarios (nombre,email,password_hash,rol,marcas,concesionario_id) VALUES ('Jefe Hero','jefehero@t.co',$1,'admin',$2,$3)", [hash, ['Hero'], c.id]);
+  await q("INSERT INTO usuarios (nombre,email,password_hash,rol,marcas,concesionario_id) VALUES ('Jefe Hero','jefehero@t.co',$1,'jefe',$2,$3)", [hash, ['Hero'], c.id]);
   tok.ophero = (await request(app).post('/api/auth/login').send({ email: 'ophero@t.co', password: clave })).body.token;
   tok.jefehero = (await request(app).post('/api/auth/login').send({ email: 'jefehero@t.co', password: clave })).body.token;
 
@@ -323,8 +333,8 @@ test('jefe comercial: ve las motos y asesores de sus marcas, no lo demás; no ge
   assert.equal((await registrar('ophero', { extra: { vin: 'HEROVIN1234567891', numero_chasis: 'CHHERO002AA', marca: 'Suzuki' } })).status, 400);
   assert.equal((await api('ophero').patch(`/api/motos/${r.body.id}`).send({ marca: 'Suzuki' })).status, 400);
   assert.equal((await api('ophero').patch(`/api/motos/${r.body.id}`).send({ marca: 'Fratelli' })).status, 204);
-  // El jefe crea clientes pero no operarios ni administradores, y no edita usuarios.
-  assert.equal((await api('jefehero').post('/api/usuarios').send({ nombre: 'Cliente De Jefe', email: 'cli.jefe@t.co', password: clave, rol: 'cliente' })).status, 201);
+  // El jefe no crea a nadie ni edita usuarios: el personal es solo de los administradores.
+  assert.equal((await api('jefehero').post('/api/usuarios').send({ nombre: 'Cliente De Jefe', email: 'cli.jefe@t.co', password: clave, rol: 'operario' })).status, 403);
   assert.equal((await api('jefehero').post('/api/usuarios').send({ nombre: 'Intruso Op', email: 'intruso.op@t.co', password: clave, rol: 'operario' })).status, 403);
   assert.equal((await api('jefehero').patch(`/api/usuarios/${ids.op1}`).send({ activo: false })).status, 403);
   // El administrador maestro sigue viendo todo.
@@ -339,8 +349,8 @@ test('jefatura implícita por marca: Suzuki Cali y Suzuki son territorios separa
   const hash = await bcrypt.hash(clave, 4);
   const [c] = await q('SELECT id FROM concesionarios LIMIT 1');
   for (const [k, nombre, rol, marcas] of [
-    ['jcali', 'Jefe Cali', 'admin', ['Suzuki Cali']],
-    ['jotra', 'Jefe Suzuki', 'admin', ['Suzuki']],
+    ['jcali', 'Jefe Cali', 'jefe', ['Suzuki Cali']],
+    ['jotra', 'Jefe Suzuki', 'jefe', ['Suzuki']],
     ['opcali', 'Asesor Cali', 'operario', ['Suzuki Cali']],
     ['opotra', 'Asesor Suzuki', 'operario', ['Suzuki']],
   ] as [string, string, string, string[]][]) {
@@ -398,8 +408,8 @@ test('jefatura implícita por marca: Suzuki Cali y Suzuki son territorios separa
 test('jefe comercial: ve los operarios de sus marcas pero nunca otros administradores', async () => {
   const hash = await bcrypt.hash(clave, 4);
   const [c] = await q('SELECT id FROM concesionarios LIMIT 1');
-  await q("INSERT INTO usuarios (nombre,email,password_hash,rol,marcas,concesionario_id) VALUES ('Jefe Bajaj','jbajaj@t.co',$1,'admin',$2,$3)", [hash, ['Bajaj'], c.id]);
-  await q("INSERT INTO usuarios (nombre,email,password_hash,rol,marcas,concesionario_id) VALUES ('Jefe Bajaj Dos','jbajaj2@t.co',$1,'admin',$2,$3)", [hash, ['Bajaj'], c.id]);
+  await q("INSERT INTO usuarios (nombre,email,password_hash,rol,marcas,concesionario_id) VALUES ('Jefe Bajaj','jbajaj@t.co',$1,'jefe',$2,$3)", [hash, ['Bajaj'], c.id]);
+  await q("INSERT INTO usuarios (nombre,email,password_hash,rol,marcas,concesionario_id) VALUES ('Jefe Bajaj Dos','jbajaj2@t.co',$1,'jefe',$2,$3)", [hash, ['Bajaj'], c.id]);
   await q("INSERT INTO usuarios (nombre,email,password_hash,rol,marcas,concesionario_id) VALUES ('Asesor Bajaj','opbajaj@t.co',$1,'operario',$2,$3)", [hash, ['Bajaj'], c.id]);
   tok.jbajaj = (await request(app).post('/api/auth/login').send({ email: 'jbajaj@t.co', password: clave })).body.token;
   const lista = (await api('jbajaj').get('/api/usuarios')).body;
@@ -544,9 +554,10 @@ test('cotejo: la verificación física manda — sin verificar y sin anexo es lo
   assert.ok(!rep.verificadasSinAnexo.some((f: { chasis: string }) => f.chasis === 'CHPRIOAMB003'), 'tampoco es observación');
 });
 
-test('operario no puede crear administradores', async () => {
-  const r = await api('op1').post('/api/usuarios').send({ nombre: 'Intruso', email: 'x@t.co', password: clave, rol: 'admin' });
-  assert.equal(r.status, 403);
+test('el asesor no crea usuarios de ningún rol: solo los administradores', async () => {
+  assert.equal((await api('op1').post('/api/usuarios').send({ nombre: 'Intruso', cedula: '123456', rol: 'admin' })).status, 403);
+  assert.equal((await api('op1').post('/api/usuarios').send({ nombre: 'Intruso', cedula: '123456', rol: 'operario' })).status, 403);
+  assert.equal((await api('op1').post('/api/usuarios').send({ nombre: 'Intruso', cedula: '123456', rol: 'jefe', marcas: ['Hero'] })).status, 403);
 });
 
 test('registro mínimo: solo foto y número de chasis; el VIN se copia del chasis', async () => {
@@ -833,6 +844,170 @@ test('exportar cotejo: una hoja por documento con el cruce y los datos propios',
   const datos2540: { chasis: unknown; enDoc: unknown }[] = [];
   s2540.eachRow((fila, n) => { if (n > 1) datos2540.push({ chasis: fila.getCell(1).value, enDoc: fila.getCell(6).value }); });
   assert.ok(datos2540.some((d) => d.chasis === 'CHSELEXP0001' && d.enDoc === 'SÍ'), 'el 2540 cruza por su columna vin');
+});
+
+test('cotejo: la moto que aparece en el 2563 pasa a VENDIDA y sale del inventario por verificar', async () => {
+  // El 2563 es el listado de vendidas con su factura MTE: si la moto está ahí ya no hay
+  // nada que verificar físicamente — el documento manda y el estado lo refleja solo.
+  const ExcelJS = (await import('exceljs')).default;
+  const vendida = await registrar('op1', { extra: { vin: 'VN2563VENDIDA01', numero_chasis: 'CHVENDIDA2563A' } });
+  assert.equal(vendida.status, 201, vendida.text);
+  const antes = (await api('op1').get(`/api/motos/${vendida.body.id}`)).body;
+  assert.equal(antes.estado, 'RECIBIDA');
+
+  const libro = new ExcelJS.Workbook();
+  const hoja = libro.addWorksheet('Sheet');
+  hoja.addRow(['Empresa: Sumoto S.A']); hoja.addRow(['2563 Vehículos vendidos']); hoja.addRow([]);
+  hoja.addRow(['hoja negocio', 'id factura', 'fecha', 'tipo documento', 'número', 'cliente', 'vin', 'motor', 'chasis']);
+  hoja.addRow(['', '3398111', new Date(), 'MTE1 - FACTURAS DE VENTA', '9984', 'CLIENTE VENDIDA', 'VN2563VENDIDA01', 'MOTVENDIDA1', 'CHVENDIDA2563A']);
+  const buffer = Buffer.from(await libro.xlsx.writeBuffer());
+
+  const r = await api('op1').post('/api/motos/cotejar').field('ids', vendida.body.id).attach('archivos', buffer, 'vendidas.xlsx');
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.body.vendidas.length, 1, 'el reporte avisa cuántas quedaron vendidas');
+  assert.equal(r.body.vendidas[0].chasis, 'CHVENDIDA2563A');
+  assert.equal(r.body.vendidas[0].factura, '9984', 'la factura MTE sale en el aviso');
+
+  const despues = (await api('op1').get(`/api/motos/${vendida.body.id}`)).body;
+  assert.equal(despues.estado, 'VENDIDA', 'la moto del 2563 quedó vendida');
+  assert.ok(despues.historial.some((h: { accion: string }) => h.accion === 'VENDIDA'), 'el historial registra el cambio');
+
+  // En el siguiente cotejo ya no hace parte del universo: las vendidas son casos cerrados.
+  const otro = await registrar('op1', { extra: { vin: 'VN2563OTRA0001X', numero_chasis: 'CHOTRA2563XX1' } });
+  const r2 = await api('op1').post('/api/motos/cotejar').field('ids', [vendida.body.id, otro.body.id]).attach('archivos', buffer, 'vendidas.xlsx');
+  assert.equal(r2.body.enSistema, 1, 'la vendida ya no entra al cruce aunque la seleccionen');
+  assert.equal(r2.body.vendidas.length, 0, 'no se vuelve a marcar');
+  // Y el recálculo nunca la baja: una retoma no la devuelve al patio.
+  const retoma = await api('op1').post(`/api/motos/${vendida.body.id}/improntas`).field('tipo', 'CHASIS').field('captura_id', randomUUID()).attach('foto', nitida, 'r.jpg');
+  if (retoma.status === 201) {
+    const trasRetoma = (await api('op1').get(`/api/motos/${vendida.body.id}`)).body;
+    assert.equal(trasRetoma.estado, 'VENDIDA', 'ni la retoma la saca de vendida');
+  }
+});
+
+test('cotejo: solo el 2563 marca vendidas — el 2540 y el family no', async () => {
+  // Estar en el inventario del ERP o en los despachos no significa vendida: son papeles del patio.
+  const ExcelJS = (await import('exceljs')).default;
+  const m = await registrar('op1', { extra: { vin: 'VNSOLO2540XX001', numero_chasis: 'CHSOLO2540XX1' } });
+  assert.equal(m.status, 201, m.text);
+
+  const libro = new ExcelJS.Workbook();
+  const hoja = libro.addWorksheet('Sheet');
+  hoja.addRow(['Empresa: Sumoto S.A']); hoja.addRow(['2540 Inventario de Vehículos']); hoja.addRow([]);
+  hoja.addRow(['id_emp', 'bodega', 'marca', 'linea', 'modelo', 'vin', 'stock']);
+  hoja.addRow(['602', '101', 'SUZUKI', 'SPORT', 'GN125', 'CHSOLO2540XX1', '1']);
+  const buffer = Buffer.from(await libro.xlsx.writeBuffer());
+
+  const r = await api('op1').post('/api/motos/cotejar').field('ids', m.body.id).attach('archivos', buffer, 'inventario.xlsx');
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.body.vendidas.length, 0, 'el 2540 no marca vendidas');
+  const estado = (await api('op1').get(`/api/motos/${m.body.id}`)).body;
+  assert.equal(estado.estado, 'RECIBIDA', 'la moto del 2540 sigue esperando verificación');
+});
+
+test('cotejo: la carenada registrada solo con motor se marca vendida por la columna de motor del 2563', async () => {
+  // La carenada no tiene chasis en el sistema: su evidencia es el motor, y el 2563 también lo trae.
+  const ExcelJS = (await import('exceljs')).default;
+  const motorCarenada = `MTVEND${Date.now().toString().slice(-8)}`;
+  const carenada = await api('op1').post('/api/motos')
+    .field('vin', motorCarenada).field('numero_motor', motorCarenada)
+    .field('marca', 'Suzuki').field('modelo', 'Carenada venta')
+    .field('captura_motor', randomUUID())
+    .attach('foto_motor', nitida, 'm.jpg');
+  assert.equal(carenada.status, 201, carenada.text);
+
+  const libro = new ExcelJS.Workbook();
+  const hoja = libro.addWorksheet('Sheet');
+  hoja.addRow(['Empresa: Sumoto S.A']); hoja.addRow(['2563 Vehículos vendidos']); hoja.addRow([]);
+  hoja.addRow(['hoja negocio', 'id factura', 'tipo documento', 'número', 'cliente', 'vin', 'motor', 'chasis']);
+  hoja.addRow(['', '3398999', 'MTE1 - FACTURAS DE VENTA', '9986', 'CLIENTE CARENADA', 'OTROVINXX', motorCarenada, 'CHASISQUENOVEA1']);
+  const buffer = Buffer.from(await libro.xlsx.writeBuffer());
+
+  const r = await api('op1').post('/api/motos/cotejar').field('ids', carenada.body.id).attach('archivos', buffer, 'vendidas.xlsx');
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.body.vendidas.length, 1, 'la carenada cruza por su motor');
+  const estado = (await api('op1').get(`/api/motos/${carenada.body.id}`)).body;
+  assert.equal(estado.estado, 'VENDIDA', 'la carenada del 2563 quedó vendida');
+});
+
+test('creación de usuarios: solo 3 roles, correo automático del nombre y cédula como clave', async () => {
+  // El formulario pide nombre, cédula y rol — el correo de ingreso se deriva solo del nombre.
+  const r = await api('admin').post('/api/usuarios').send({ nombre: 'Johana Peña Cardona', cedula: '31575904', rol: 'admin', marcas: ['AKT'] });
+  assert.equal(r.status, 201, r.text);
+  assert.equal(r.body.email, 'johana.pena@sumoto.com.co', 'el usuario se deriva del nombre sin tildes');
+  // entra con el usuario derivado y su cédula
+  const login = await request(app).post('/api/auth/login').send({ email: 'johana.pena', password: '31575904' });
+  assert.equal(login.status, 200, 'entra con el correo generado y la cédula');
+  // una segunda homónima no choca: el correo se distingue solo
+  const r2 = await api('admin').post('/api/usuarios').send({ nombre: 'Johana Peña Cardona', cedula: '99999999', rol: 'operario', marcas: ['AKT'] });
+  assert.equal(r2.status, 201, r2.text);
+  assert.equal(r2.body.email, 'johana.pena2@sumoto.com.co', 'el duplicado suma un número');
+  // ya no se pueden crear clientes ni otros roles por fuera de los tres
+  assert.equal((await api('admin').post('/api/usuarios').send({ nombre: 'Cliente Nuevo', cedula: '123456', rol: 'cliente' })).status, 400);
+  // sin cédula no hay clave: no se crea
+  assert.equal((await api('admin').post('/api/usuarios').send({ nombre: 'Sin Clave', rol: 'operario' })).status, 400);
+  // el jefe comercial exige al menos una marca
+  const sinMarcas = await api('admin').post('/api/usuarios').send({ nombre: 'Jefe Sin Territorio', cedula: '123456', rol: 'jefe', marcas: [] });
+  assert.equal(sinMarcas.status, 400, 'un jefe sin marcas no tiene inventario que administrar');
+  const conMarcas = await api('admin').post('/api/usuarios').send({ nombre: 'Jefe Con Territorio', cedula: '123456', rol: 'jefe', marcas: ['Bajaj'] });
+  assert.equal(conMarcas.status, 201, conMarcas.text);
+});
+
+test('administrador con marcas: el inventario se le acota pero sigue gestionando usuarios', async () => {
+  // El caso de Johana: administradora que solo ve AKT. A diferencia del jefe, ella sí crea y edita
+  // usuarios — el alcance por marcas le limita el inventario, no la administración del personal.
+  const hash = await bcrypt.hash(clave, 4);
+  const [c] = await q('SELECT id FROM concesionarios LIMIT 1');
+  await q("INSERT INTO usuarios (nombre,email,password_hash,rol,marcas,concesionario_id) VALUES ('Admin AKT','admakt@t.co',$1,'admin',$2,$3)", [hash, ['AKT'], c.id]);
+  tok.admakt = (await request(app).post('/api/auth/login').send({ email: 'admakt@t.co', password: clave })).body.token;
+
+  // el inventario se le acota a AKT: una Suzuki no la alcanza ni en lista ni en detalle
+  const akt = await registrar('admin', { extra: { vin: 'AKTADM123456789', numero_chasis: 'CHAKTADM0001', marca: 'AKT' } });
+  assert.equal(akt.status, 201, akt.text);
+  const lista = (await api('admakt').get('/api/motos')).body;
+  assert.ok(lista.some((m: { id: string }) => m.id === akt.body.id), 've las AKT');
+  assert.ok(!lista.some((m: { marca: string }) => m.marca === 'Suzuki'), 'no ve las Suzuki');
+  const suzuki = await registrar('admin', { extra: { vin: 'SUZNOADM1234567', numero_chasis: 'CHSUZNOADM01', marca: 'Suzuki' } });
+  assert.equal((await api('admakt').get(`/api/motos/${suzuki.body.id}`)).status, 404, 'el detalle de otra marca no se le abre');
+
+  // pero gestiona usuarios como cualquier administrador: crea, edita marcas y activa
+  const creado = await api('admakt').post('/api/usuarios').send({ nombre: 'Asesor De Johana', cedula: '7654321', rol: 'operario', marcas: ['AKT'] });
+  assert.equal(creado.status, 201, 'la administradora con marcas sí crea usuarios');
+  const edicion = await api('admakt').patch(`/api/usuarios/${creado.body.id}`).send({ marcas: ['AKT', 'Bajaj'] });
+  assert.equal(edicion.status, 200, 'y les agrega o quita marcas');
+  assert.deepEqual(edicion.body.marcas, ['AKT', 'Bajaj']);
+  // y ve la lista completa de usuarios para administrarla
+  const usuarios = (await api('admakt').get('/api/usuarios')).body;
+  assert.ok(usuarios.some((x: { email: string }) => x.email === 'op1@t.co'), 've a todo el personal');
+  // las marcas también se le pueden agregar o quitar a ella misma (otro admin lo hace)
+  const ella = (await api('admin').get('/api/usuarios')).body.find((x: { email: string }) => x.email === 'admakt@t.co');
+  const edicionAdmin = await api('admin').patch(`/api/usuarios/${ella.id}`).send({ marcas: ['AKT', 'Honda'] });
+  assert.equal(edicionAdmin.status, 200, 'a los administradores también se les editan las marcas');
+});
+
+test('el jefe comercial usa el inventario completo de sus marcas: validar, cotejar, exportar y resolver', async () => {
+  // Con el rol propio, el jefe conserva todo el trabajo del patio: solo el personal queda por fuera.
+  const hash = await bcrypt.hash(clave, 4);
+  const [c] = await q('SELECT id FROM concesionarios LIMIT 1');
+  await q("INSERT INTO usuarios (nombre,email,password_hash,rol,marcas,concesionario_id) VALUES ('Jefe Completo','jcompleto@t.co',$1,'jefe',$2,$3)", [hash, ['Hero'], c.id]);
+  tok.jcompleto = (await request(app).post('/api/auth/login').send({ email: 'jcompleto@t.co', password: clave })).body.token;
+
+  const m = await registrar('admin', { extra: { vin: 'HEROCOMPLETO01X', numero_chasis: 'CHHEROCOMP01', marca: 'Hero' } });
+  assert.equal(m.status, 201, m.text);
+  // valida
+  const v = await api('jcompleto').post('/api/motos/validar').send({ ids: [m.body.id] });
+  assert.equal(v.status, 200, 'el jefe valida');
+  assert.equal(v.body.validadas, 1);
+  // exporta el inventario
+  assert.equal((await api('jcompleto').post('/api/motos/exportar.xlsx').send({})).status, 200, 'el jefe exporta');
+  // coteja
+  const ExcelJS = (await import('exceljs')).default;
+  const libro = new ExcelJS.Workbook();
+  libro.addWorksheet('Inv').addRow(['NO. CHASIS']);
+  const cruce = await api('jcompleto').post('/api/motos/cotejar').attach('archivos', Buffer.from(await libro.xlsx.writeBuffer()), 'inv.xlsx');
+  assert.equal(cruce.status, 200, 'el jefe coteja');
+  // el menú de usuarios no es para él
+  assert.equal((await api('jcompleto').post('/api/usuarios').send({ nombre: 'X', cedula: '123456', rol: 'operario' })).status, 403);
 });
 
 test('normalizarVin: solo el chasis de 17 caracteres cambia I/O/Q por 1/0', async () => {

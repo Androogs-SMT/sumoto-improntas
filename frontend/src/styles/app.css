@@ -98,6 +98,7 @@ legend { float: left; width: 100%; grid-column: 1 / -1; font-weight: 700; color:
 .estado { display: inline-block; padding: .2rem .55rem; border: 2px solid currentColor; border-radius: 3px; font: 500 .85rem Montserrat; color: var(--suave); }
 .estado.PENDIENTE { color: var(--ambar); }
 .estado.VALIDADAS { color: var(--ok); }
+.estado.VENDIDA { color: var(--azul); }
 
 .progreso { list-style: none; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 0; margin: 0 0 1.5rem; }
 .progreso li { border-top: 6px solid var(--gris); padding-top: .35rem; font: 500 .75rem Montserrat; color: var(--suave); overflow-wrap: anywhere; }
@@ -273,3 +274,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .documentos-cotejo { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: .45rem; }
 .documentos-cotejo li { display: flex; flex-direction: column; background: #f8fafc; border: 1px solid #e4e8ef; border-radius: 8px; padding: .55rem .8rem; }
 .documentos-cotejo li span { font-size: .85rem; color: #5b6270; }
+
+.paginador { display: flex; align-items: center; justify-content: center; gap: .8rem; margin: .8rem 0 .4rem; flex-wrap: wrap; }
+.paginador .boton { padding: .55rem 1rem; font-size: .92rem; min-height: 44px; }
+.paginador-info { font: 500 .88rem Montserrat, sans-serif; color: var(--suave); text-align: center; }

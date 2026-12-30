@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, sesion, type MotoResumen } from '../lib/api';
-import { Estado, ESTADOS, Grabado } from '../components/Comunes';
+import { Estado, ESTADOS, Grabado, ListaPaginada, Paginador, POR_PAGINA } from '../components/Comunes';
 import { marcaGrupo } from '../lib/marcas';
 
 // Los filtros y la posición de la lista sobreviven la ida al detalle: al volver,
@@ -22,6 +22,8 @@ export function Motos() {
   const [elegidas, setElegidas] = useState<Set<string>>(new Set());
   const [porModelo, setPorModelo] = useState(guardados.porModelo === true);
   const [marcaSel, setMarcaSel] = useState(typeof guardados.marcaSel === 'string' ? guardados.marcaSel : '');
+  const [asesor, setAsesor] = useState(typeof guardados.asesor === 'string' ? guardados.asesor : '');
+  const [pagina, setPagina] = useState(typeof guardados.pagina === 'number' ? guardados.pagina : 1);
   const alternar = (id: string) => setElegidas((e) => {
     const n = new Set(e);
     if (n.has(id)) n.delete(id); else n.add(id);
@@ -33,8 +35,16 @@ export function Motos() {
   }, [rol]);
 
   useEffect(() => {
-    sessionStorage.setItem('motos-filtros', JSON.stringify({ busca, estado, desde, hasta, porModelo, marcaSel }));
-  }, [busca, estado, desde, hasta, porModelo, marcaSel]);
+    sessionStorage.setItem('motos-filtros', JSON.stringify({ busca, estado, desde, hasta, porModelo, marcaSel, asesor, pagina }));
+  }, [busca, estado, desde, hasta, porModelo, marcaSel, asesor, pagina]);
+
+  // Al cambiar cualquier filtro la lista es otra: vuelve a la primera página.
+  // La primera corrida no cuenta — es la restauración de la página guardada al volver del detalle.
+  const primerCorrida = useRef(true);
+  useEffect(() => {
+    if (primerCorrida.current) { primerCorrida.current = false; return; }
+    setPagina(1);
+  }, [busca, estado, desde, hasta, porModelo, marcaSel, asesor]);
 
   // La posición se recupera una sola vez por visita al detalle, cuando la lista ya pintó.
   useEffect(() => {
@@ -63,16 +73,28 @@ export function Motos() {
   const marcasEnLista = [...new Map(
     (motos ?? []).map((m) => marcaGrupo(m.marca ?? '')).filter(Boolean).map((mc) => [mc.toLowerCase(), mc] as const)
   ).values()].sort((a, b) => a.localeCompare(b, 'es'));
-  const lista = motos?.filter((m) =>
+  // Los asesores presentes en lo que la persona puede ver, para filtrar el trabajo de cada uno.
+  const asesoresEnLista = [...new Map(
+    (motos ?? []).map((m) => m.operario_nombre_corto || m.operario_nombre).filter(Boolean)
+      .map((nc) => [nc.toLowerCase(), nc] as const)
+  ).values()].sort((a, b) => a.localeCompare(b, 'es'));
+  const lista = useMemo(() => motos?.filter((m) =>
     (!estado || m.estado === estado)
     && (!marcaSel || marcaGrupo(m.marca ?? '').toLowerCase() === marcaSel.toLowerCase())
+    && (!asesor || (m.operario_nombre_corto || m.operario_nombre) === asesor)
     && (!desde || dia(m.creado_en) >= desde)
     && (!hasta || dia(m.creado_en) <= hasta)
-    && `${m.vin} ${m.placa ?? ''} ${m.factura_numero ?? ''} ${m.modelo ?? ''}`.toLowerCase().includes(texto));
+    && `${m.vin} ${m.placa ?? ''} ${m.factura_numero ?? ''} ${m.modelo ?? ''}`.toLowerCase().includes(texto)),
+  [motos, estado, marcaSel, asesor, desde, hasta, texto]);
+
+  // La página guardada puede quedar por fuera si la lista se achicó: se acota sin castigar al usuario.
+  const totalPaginas = Math.max(1, Math.ceil((lista?.length ?? 0) / POR_PAGINA));
+  const paginaSegura = Math.min(pagina, totalPaginas);
+  const visibles = lista?.slice((paginaSegura - 1) * POR_PAGINA, paginaSegura * POR_PAGINA);
 
   // Vista por modelo: cada moto en el área del modelo que se le asignó al registrarla.
   // La misma palabra con distinta capitalización ("Gixxer"/"gixxer") es un solo grupo; las sin modelo van al final.
-  const grupos = porModelo && lista ? (() => {
+  const grupos = useMemo(() => porModelo && lista ? (() => {
     const mapa = new Map<string, { nombre: string; ms: MotoResumen[] }>();
     for (const m of lista) {
       const nombre = m.modelo?.trim() || 'Sin modelo';
@@ -85,7 +107,7 @@ export function Motos() {
       if (b.nombre === 'Sin modelo') return -1;
       return a.nombre.localeCompare(b.nombre, 'es');
     });
-  })() : null;
+  })() : null, [porModelo, lista]);
 
   const fila = (m: MotoResumen) => (
     <li key={m.id}>
@@ -126,6 +148,7 @@ export function Motos() {
         <div className="filtros">
           <label>Buscar<input type="search" placeholder="VIN, placa, factura o modelo" value={busca} onChange={(e) => setBusca(e.target.value)} /></label>
           <label>Estado<select value={estado} onChange={(e) => setEstado(e.target.value)}><option value="">Todos</option>{Object.entries(ESTADOS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+          <label>Asesor<select value={asesor} onChange={(e) => setAsesor(e.target.value)}><option value="">Todos</option>{asesoresEnLista.map((a) => <option key={a} value={a}>{a}</option>)}</select></label>
           <label>Desde<input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} /></label>
           <label>Hasta<input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} /></label>
           <label className="agrupar"><input type="checkbox" checked={porModelo} onChange={(e) => setPorModelo(e.target.checked)} /> Agrupar por modelo</label>
@@ -154,10 +177,13 @@ export function Motos() {
       {grupos ? grupos.map((g) => (
         <section key={g.nombre} className="grupo-modelo">
           <h2>{g.nombre}<span>{g.ms.length} moto{g.ms.length === 1 ? '' : 's'}</span></h2>
-          <ul className="lista">{g.ms.map(fila)}</ul>
+          <ListaPaginada items={g.ms} render={fila} />
         </section>
       )) : (
-        <ul className="lista">{lista?.map(fila)}</ul>
+        <>
+          <ul className="lista">{visibles?.map(fila)}</ul>
+          {!!lista?.length && <Paginador total={lista.length} pagina={paginaSegura} alCambiar={(p) => { setPagina(p); scrollTo(0, 0); }} />}
+        </>
       )}
     </>
   );

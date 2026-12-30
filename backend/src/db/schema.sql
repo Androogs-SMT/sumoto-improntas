@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS usuarios (
   nombre text NOT NULL,
   email text NOT NULL UNIQUE,
   password_hash text NOT NULL,
-  rol text NOT NULL CHECK (rol IN ('admin','operario','cliente')),
+  rol text NOT NULL CHECK (rol IN ('admin','operario','cliente','jefe')),
   marcas text[] NOT NULL DEFAULT '{}',   -- operario: las únicas marcas que puede registrar; vacío = sin restricción
   concesionario_id uuid NOT NULL REFERENCES concesionarios(id),
   jefe_id uuid REFERENCES usuarios(id), -- opcional: jefe comercial al que reporta el asesor
@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS motocicletas (
   factura_numero text,
   manifiesto_numero text,
   estado text NOT NULL DEFAULT 'RECIBIDA'
-    CHECK (estado IN ('RECIBIDA','PENDIENTE','VALIDADAS')),
+    CHECK (estado IN ('RECIBIDA','PENDIENTE','VALIDADAS','VENDIDA')),
   creado_en timestamptz NOT NULL DEFAULT now(),
   UNIQUE (concesionario_id, vin)
 );
@@ -95,12 +95,23 @@ ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS jefe_id uuid REFERENCES usuarios(i
 -- Migración: el flujo ya no tiene trámite de tránsito; las motos que estaban en ese paso quedan validadas.
 UPDATE motocicletas SET estado='VALIDADAS' WHERE estado IN ('ENVIADAS_TRANSITO','MATRICULADA');
 ALTER TABLE motocicletas DROP CONSTRAINT IF EXISTS motocicletas_estado_check;
--- El paso intermedio debe admitir los estados que ya pueda tener el patio (una PENDIENTE
--- por foto rechazada existe desde el primer día de uso): sin ella la migración no arranca.
-ALTER TABLE motocicletas ADD CONSTRAINT motocicletas_estado_check CHECK (estado IN ('RECIBIDA','PENDIENTE','IMPRONTAS_TOMADAS','VALIDADAS'));
+-- El paso intermedio debe admitir TODOS los estados que ya pueda tener el patio (una PENDIENTE
+-- por foto rechazada existe desde el primer día de uso; una VENDIDA aparece tras el primer cotejo
+-- con el 2563): si falta alguno, la migración no arranca y el despliegue entero cae.
+ALTER TABLE motocicletas ADD CONSTRAINT motocicletas_estado_check CHECK (estado IN ('RECIBIDA','PENDIENTE','IMPRONTAS_TOMADAS','VALIDADAS','VENDIDA'));
 
 -- Migración: PENDIENTE reemplaza a IMPRONTAS_TOMADAS y VALIDADAS deja de ser automática:
 -- ahora la confirma el jefe al verificar la moto en el cotejo de inventario.
 UPDATE motocicletas SET estado='PENDIENTE' WHERE estado='IMPRONTAS_TOMADAS';
 ALTER TABLE motocicletas DROP CONSTRAINT IF EXISTS motocicletas_estado_check;
-ALTER TABLE motocicletas ADD CONSTRAINT motocicletas_estado_check CHECK (estado IN ('RECIBIDA','PENDIENTE','VALIDADAS'));
+ALTER TABLE motocicletas ADD CONSTRAINT motocicletas_estado_check CHECK (estado IN ('RECIBIDA','PENDIENTE','VALIDADAS','VENDIDA'));
+
+-- Migración: el jefe comercial es un rol propio, no un administrador con marcas. Antes esa mezcla
+-- hacía imposible un administrador con acceso limitado a ciertas marcas (toda cuenta admin con
+-- marcas se trataba como jefatura): ahora el administrador siempre gestiona usuarios y el alcance
+-- por marcas es independiente del rol. Las cuentas que eran jefatura pasan al rol jefe.
+ALTER TABLE usuarios DROP CONSTRAINT IF EXISTS usuarios_rol_check;
+ALTER TABLE usuarios ADD CONSTRAINT usuarios_rol_check CHECK (rol IN ('admin','operario','cliente','jefe'));
+-- La conversión de las cuentas que eran jefatura al rol propio va en seed.ts como corrección
+-- única (tabla migraciones): si corriera aquí en cada arranque, un administrador con marcas
+-- creado después — cobertura de una sola marca — se convertiría en jefe en cada redespliegue.

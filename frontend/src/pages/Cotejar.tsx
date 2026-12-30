@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, sesion, type MotoResumen } from '../lib/api';
-import { Estado } from '../components/Comunes';
+import { Estado, ListaPaginada, Paginador, POR_PAGINA } from '../components/Comunes';
 import { marcaGrupo } from '../lib/marcas';
 
 interface Reporte {
@@ -11,6 +11,7 @@ interface Reporte {
   verificadasSinAnexo: { chasis: string; modelo: string; vin: string; operario: string; fecha: string; estado: string }[];
   noCoinciden: { chasis: string; modeloArchivo: string; modeloSistema: string }[];
   parecidos: { chasisArchivo: string; chasisSistema: string; archivo: string }[];
+  vendidas: { chasis: string; factura: string; cliente: string }[];
 }
 
 const MAX_ARCHIVOS = 5;
@@ -33,7 +34,7 @@ function IconoExcel() {
 /** Cruce del inventario: los Excel del patio contra lo registrado en el sistema. */
 export function Cotejar() {
   const { usuario } = sesion.leer()!;
-  const esJefe = usuario.rol === 'admin';
+  const esJefe = usuario.rol === 'admin' || usuario.rol === 'jefe';
   const [archivos, setArchivos] = useState<File[]>([]);
   const [arrastrando, setArrastrando] = useState(false);
   const [reporte, setReporte] = useState<Reporte>();
@@ -48,6 +49,8 @@ export function Cotejar() {
   const [marcaVerif, setMarcaVerif] = useState('');
   const [marcaCruce, setMarcaCruce] = useState('');
   const selector = useRef<HTMLInputElement>(null);
+  const [paginaVerif, setPaginaVerif] = useState(1);
+  useEffect(() => setPaginaVerif(1), [marcaVerif, todas]);
 
   // Las marcas presentes en la lista por verificar: el jefe multimarca recorre un patio a la vez.
   // Las submarcas se agrupan con su madre: en el patio de Auteco hay TVS, Zontes… y es un solo recorrido.
@@ -67,6 +70,12 @@ export function Cotejar() {
       .catch(() => {});
   };
   useEffect(cargarRecibidas, [usuario.rol]);
+
+  // Memoizada: la paginación interna depende de que la referencia no cambie en cada render.
+  const visiblesLista = useMemo(
+    () => (todas ? recibidas : recibidas.filter((m) => m.estado === 'RECIBIDA')).filter((m) => porMarca(m, marcaVerif)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [todas, recibidas, marcaVerif]);
 
   const alternar = (id: string) => setElegidas((e) => {
     const n = new Set(e);
@@ -146,7 +155,10 @@ export function Cotejar() {
       </header>
 
       {usuario.rol !== 'cliente' && (() => {
-        const visibles = (todas ? recibidas : recibidas.filter((m) => m.estado === 'RECIBIDA')).filter((m) => porMarca(m, marcaVerif));
+        const paginasVerif = Math.max(1, Math.ceil(visiblesLista.length / POR_PAGINA));
+        const paginaSegura = Math.min(paginaVerif, paginasVerif);
+        const enPagina = visiblesLista.slice((paginaSegura - 1) * POR_PAGINA, paginaSegura * POR_PAGINA);
+        const visibles = visiblesLista;
         return (
         <section className="tarjeta-cotejo verificacion">
           <div className="verif-cabecera">
@@ -181,7 +193,7 @@ export function Cotejar() {
                 Marcar todas las de la lista
               </label>
               <ul className="archivos">
-                {visibles.map((m) => (
+                {enPagina.map((m) => (
                   <li key={m.id}>
                     <label className="elegir-moto" aria-label={`Elegir ${m.vin} para validar`}>
                       <input type="checkbox" checked={elegidas.has(m.id)} onChange={() => alternar(m.id)} />
@@ -194,6 +206,7 @@ export function Cotejar() {
                   </li>
                 ))}
               </ul>
+              <Paginador total={visibles.length} pagina={paginaSegura} alCambiar={setPaginaVerif} />
               {esJefe && (
                 <button className="boton-cotejar" disabled={validando || !elegidas.size} onClick={validarSeleccion} type="button">
                   {validando && <span className="spinner" aria-hidden="true" />}
@@ -318,13 +331,19 @@ export function Cotejar() {
             </button>
           </div>
 
+          {!!reporte.vendidas?.length && (
+            <section className="impronta ok">
+              <header><h2>Marcadas como vendidas ({reporte.vendidas.length})</h2></header>
+              <p className="nota">Aparecen en el 2563 con su factura: ya salieron del inventario por verificar y quedaron en estado <strong>Vendida</strong>.</p>
+              <ListaPaginada items={reporte.vendidas} render={(f) => <li key={f.chasis}><div><strong>{f.chasis}</strong><span>{[f.factura && `factura ${f.factura}`, f.cliente].filter(Boolean).join(' · ')}</span></div></li>} />
+            </section>
+          )}
+
           <section className="impronta mal">
             <header><h2>Sin verificar y ausentes del anexo ({reporte.faltanEnArchivo.length})</h2></header>
             <p className="nota">La máxima prioridad: nadie las ha verificado físicamente en la aplicación y tampoco aparecen en los archivos. Salga a buscarlas primero — o no están en el patio o el registro quedó mal.</p>
             {reporte.faltanEnArchivo.length === 0 ? <p className="aviso">Ninguna: todo lo registrado sin verificar aparece en los archivos.</p> : (
-              <ul className="lista">
-                {reporte.faltanEnArchivo.map((f) => <li key={f.chasis}><div><strong>{f.chasis}</strong><span>{[f.modelo, `registrada por ${f.operario}`, f.fecha].filter(Boolean).join(' · ')}</span></div></li>)}
-              </ul>
+              <ListaPaginada items={reporte.faltanEnArchivo} render={(f) => <li key={f.chasis}><div><strong>{f.chasis}</strong><span>{[f.modelo, `registrada por ${f.operario}`, f.fecha].filter(Boolean).join(' · ')}</span></div></li>} />
             )}
           </section>
 
@@ -332,9 +351,7 @@ export function Cotejar() {
             <header><h2>Faltan en el sistema ({reporte.faltanEnSistema.length})</h2></header>
             <p className="nota">Están en los archivos pero no hay registro: o no se han radicado o el número quedó mal escrito.</p>
             {reporte.faltanEnSistema.length === 0 ? <p className="aviso">Ninguno: todo lo del archivo está registrado.</p> : (
-              <ul className="lista">
-                {reporte.faltanEnSistema.map((f) => <li key={f.chasis}><div><strong>{f.chasis}</strong><span>{[f.modelo, f.archivo].filter(Boolean).join(' · ')}</span></div></li>)}
-              </ul>
+              <ListaPaginada items={reporte.faltanEnSistema} render={(f) => <li key={f.chasis}><div><strong>{f.chasis}</strong><span>{[f.modelo, f.archivo].filter(Boolean).join(' · ')}</span></div></li>} />
             )}
           </section>
 
@@ -342,9 +359,7 @@ export function Cotejar() {
             <section className="impronta">
               <header><h2>Parecen el mismo vehículo pero difieren ({reporte.parecidos.length})</h2></header>
               <p className="nota">El chasis del archivo se parece mucho a uno registrado: revise físicamente cuál es el correcto antes de radicar de nuevo.</p>
-              <ul className="lista">
-                {reporte.parecidos.map((f, i) => <li key={i}><div><strong>{f.chasisArchivo} ↔ {f.chasisSistema}</strong><span>archivo: {f.archivo}</span></div></li>)}
-              </ul>
+              <ListaPaginada items={reporte.parecidos} render={(f) => <li key={f.chasisArchivo}><div><strong>{f.chasisArchivo} ↔ {f.chasisSistema}</strong><span>archivo: {f.archivo}</span></div></li>} />
             </section>
           )}
 
@@ -352,18 +367,14 @@ export function Cotejar() {
             <section className="impronta">
               <header><h2>Verificadas en el patio pero ausentes del anexo ({reporte.verificadasSinAnexo.length})</h2></header>
               <p className="nota">Observación leve: estas ya fueron validadas físicamente en la aplicación, así que la moto está — lo que falta es el papel en el anexo. Revíselo después de atender las urgentes.</p>
-              <ul className="lista">
-                {reporte.verificadasSinAnexo.map((f) => <li key={f.chasis}><div><strong>{f.chasis}</strong><span>{[f.modelo, `registrada por ${f.operario}`, f.fecha].filter(Boolean).join(' · ')}</span></div></li>)}
-              </ul>
+              <ListaPaginada items={reporte.verificadasSinAnexo} render={(f) => <li key={f.chasis}><div><strong>{f.chasis}</strong><span>{[f.modelo, `registrada por ${f.operario}`, f.fecha].filter(Boolean).join(' · ')}</span></div></li>} />
             </section>
           )}
 
           {reporte.noCoinciden.length > 0 && (
             <section className="impronta">
               <header><h2>El modelo no coincide ({reporte.noCoinciden.length})</h2></header>
-              <ul className="lista">
-                {reporte.noCoinciden.map((f) => <li key={f.chasis}><div><strong>{f.chasis}</strong><span>archivo: {f.modeloArchivo} · sistema: {f.modeloSistema}</span></div></li>)}
-              </ul>
+              <ListaPaginada items={reporte.noCoinciden} render={(f) => <li key={f.chasis}><div><strong>{f.chasis}</strong><span>archivo: {f.modeloArchivo} · sistema: {f.modeloSistema}</span></div></li>} />
             </section>
           )}
         </>

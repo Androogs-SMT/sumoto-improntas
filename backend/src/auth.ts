@@ -3,7 +3,7 @@ import jwt from 'jsonwebtoken';
 import { config } from './config.js';
 import { q } from './db/pool.js';
 
-export type Rol = 'admin' | 'operario' | 'cliente';
+export type Rol = 'admin' | 'operario' | 'cliente' | 'jefe';
 export interface Usuario { id: string; nombre: string; email: string; rol: Rol; concesionario_id: string; marcas: string[] }
 declare global { namespace Express { interface Request { usuario: Usuario } } }
 
