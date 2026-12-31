@@ -1025,3 +1025,37 @@ test('normalizarVin: solo el chasis de 17 caracteres cambia I/O/Q por 1/0', asyn
   // el motor nunca se toca: puede llevar esas letras legítimamente
   assert.equal(normalizarVin('MOTOR', 'M712ABC456789OI'), 'M712ABC456789OI');
 });
+
+test('limpieza de fotos huérfanas: borra solo lo no referenciado y con un día de gracia', async () => {
+  const { limpiarFotosHuerfanas } = await import('../src/services/limpieza.js');
+  const { writeFile, mkdir, utimes, access, readdir } = await import('node:fs/promises');
+  const { join, resolve } = await import('node:path');
+
+  // Una llave referenciada de verdad: la foto de la primera captura de cualquier moto del suite.
+  const [ref] = await q('SELECT foto_key FROM improntas LIMIT 1');
+  const base = resolve('./uploads-test');
+  const existe = async (k: string) => access(join(base, k)).then(() => true, () => false);
+
+  // Se siembra el escenario: archivo referenciado, huérfano viejo, huérfano recién escrito y uno de forma extraña.
+  const [c1, motoFalsa] = [ref.foto_key.split('/')[0], randomUUID()];
+  const sembrar = async (k: string, edadMs: number) => {
+    await mkdir(join(base, ...k.split('/').slice(0, -1)), { recursive: true });
+    await writeFile(join(base, k), 'x');
+    const vieja = new Date(Date.now() - edadMs);
+    await utimes(join(base, k), vieja, vieja);
+  };
+  const dia = 24 * 60 * 60 * 1000;
+  await sembrar(`${c1}/${motoFalsa}/${randomUUID()}-numero.jpg`, 2 * dia); // huérfano viejo: debe borrarse
+  await sembrar(`${c1}/${motoFalsa}/${randomUUID()}-contexto.jpg`, 2 * dia); // idem
+  const joven = `${c1}/${motoFalsa}/${randomUUID()}-numero.jpg`;
+  await sembrar(joven, 1000); // huérfano pero recién escrito: la gracia lo protege
+  const raro = `${c1}/nota-suelta.txt`;
+  await writeFile(join(base, raro), 'x'); // fuera de la forma esperada: no se toca
+
+  await limpiarFotosHuerfanas();
+
+  assert.equal(await existe(ref.foto_key), true, 'la foto referenciada no se toca');
+  const restantes = await readdir(join(base, c1, motoFalsa)).catch(() => [] as string[]);
+  assert.deepEqual(restantes, [joven.split('/').pop()], 'los huérfanos viejos se borraron y el joven quedó');
+  assert.equal(await existe(raro), true, 'lo que no tiene forma de foto de impronta no se toca');
+});

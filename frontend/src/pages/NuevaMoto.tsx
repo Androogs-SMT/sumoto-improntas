@@ -5,7 +5,7 @@ import { Camara } from '../components/Camara';
 import { SelectorModelo } from '../components/SelectorModelo';
 import { expandirMarcas } from '../lib/marcas';
 
-interface Lectura { numero: string; legible: boolean; confianza: number; problemas: string[] }
+interface Lectura { numero: string; legible: boolean; confianza: number; problemas: string[]; sinServicio?: boolean }
 interface Tomada { blob: Blob; lectura: Lectura | null; errorLectura?: string }
 
 // Enunciados cortos de la cámara: el modo activo lo indica este mismo texto y el botón de cambio.
@@ -144,7 +144,9 @@ export function NuevaMoto() {
           {tomada.lectura && !tomada.lectura.problemas.length && (
             tomada.lectura.legible
               ? <p className="aviso">Se leyó: <strong className="mayus">{tomada.lectura.numero}</strong> (confianza {Math.round(tomada.lectura.confianza * 100)} %). En el siguiente paso puede corregirlo.</p>
-              : <p className="aviso">No se alcanzó a leer un número claro. Puede repetir la foto o continuar y digitarlo a mano.</p>
+              : tomada.lectura.sinServicio
+                ? <p className="aviso">El lector automático no está disponible en este momento. Continúe y digite el número como lo ve en la moto — repetir la foto no es necesario.</p>
+                : <p className="aviso">No se alcanzó a leer un número claro. Puede repetir la foto o continuar y digitarlo a mano.</p>
           )}
           {tomada.errorLectura && <p className="aviso">No se pudo leer en este momento ({tomada.errorLectura}). Puede continuar y digitar el número a mano.</p>}
           <div className="acciones">

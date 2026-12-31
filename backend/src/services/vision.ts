@@ -22,6 +22,13 @@ function ocrListo(): Promise<Tesseract.Worker> {
   return creando;
 }
 
+/** El trabajador mantiene el proceso vivo: las pruebas lo cierran al terminar. */
+export async function cerrarOcr(): Promise<void> {
+  if (trabajador) await trabajador.terminate();
+  trabajador = null;
+  creando = null;
+}
+
 /** Escala, pasa a grises y estira el contraste: clave para el estampado de bajo relieve. */
 const prepararParaOcr = (jpeg: Buffer) =>
   sharp(jpeg, { limitInputPixels: 40_000_000 }).rotate().resize({ width: 1600 }).grayscale().normalize().sharpen().png().toBuffer();
@@ -118,18 +125,49 @@ async function leerConNube(b64: string, tipo: Tipo): Promise<Lectura> {
   return { ...l, numero: normalizarVin(tipo, l.numero), raw: j };
 }
 
+// Interruptor de circuito de la nube: cuando el proveedor se congestiona (429/503 en rachas),
+// insistir en cada foto suma segundos de espera condenada y cava más hondo en el límite compartido.
+// Al fallar el servicio se abre por unos minutos y el OCR local responde de inmediato; pasado el
+// enfriamiento la siguiente foto vuelve a probar la nube, que si ya se recuperó retoma su lugar.
+let nubeAbiertaHasta = 0;
+const ENFRIAMIENTO_NUBE_MS = 5 * 60 * 1000;
+const nubeAbierta = () => Date.now() < nubeAbiertaHasta;
+
+async function respaldoLocal(jpeg: Buffer, causa: unknown): Promise<Lectura> {
+  // El OCR local lee peor el estampado, pero el número siempre lo confirma el asesor —
+  // la lectura es solo el atajo que le ahorra digitar. Si el respaldo también falla,
+  // sí se propaga el error original.
+  try {
+    return await ocrLocal(jpeg);
+  } catch (e) {
+    console.error('Visión IA: el OCR local de respaldo también falló —', (e as Error).message);
+    throw causa;
+  }
+}
+
 export async function leerImpronta(jpeg: Buffer, tipo: Tipo, esperado: string | null): Promise<Lectura> {
   if (config.VISION_PROVIDER === 'local') return ocrLocal(jpeg);
   const b64 = jpeg.toString('base64');
   if (config.VISION_PROVIDER === 'openai' || config.VISION_PROVIDER === 'gemini') {
+    if (nubeAbierta()) return respaldoLocal(jpeg, new Error('La nube sigue en enfriamiento.'));
     // A veces el modelo responde 200 con JSON mal formado (visto en campo con el nivel gratuito):
-    // se reintenta una vez la lectura completa antes de rendirse.
+    // se reintenta una vez la lectura completa antes de pasar al respaldo.
     for (let intento = 0; ; intento++) {
       try {
         return await leerConNube(b64, tipo);
       } catch (e) {
         const esParseo = e instanceof SyntaxError || (e instanceof Error && e.name === 'ZodError');
-        if (!esParseo || intento >= 1) throw e;
+        if (!esParseo || intento >= 1) {
+          // Una respuesta mal formada es cosa de esa foto; un 429/503 o un corte de red es el
+          // servicio entero — solo eso abre el circuito y deja la lectura al OCR local unos minutos.
+          if (!esParseo) {
+            nubeAbiertaHasta = Date.now() + ENFRIAMIENTO_NUBE_MS;
+            console.error(`Visión IA: la nube falló (${(e as Error).message}) — el OCR local responde por ${ENFRIAMIENTO_NUBE_MS / 60000} min.`);
+          } else {
+            console.error('Visión IA: respuesta mal formada tras reintento, responde el OCR local.');
+          }
+          return respaldoLocal(jpeg, e);
+        }
         await new Promise((res) => setTimeout(res, 1500));
       }
     }

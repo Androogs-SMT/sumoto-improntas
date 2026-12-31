@@ -216,8 +216,15 @@ motos.post('/lectura', permitir('admin', 'operario', 'jefe'), limiteLectura, sub
   catch { throw new ErrorHttp(400, 'El archivo no es una imagen válida.'); }
   const local = await revisarCalidad(foto);
   if (local.problemas.length) return void res.json({ numero: '', legible: false, confianza: 0, problemas: local.problemas });
-  const lectura = await leerImpronta(foto, d.tipo, null);
-  res.json({ numero: normalizar(lectura.numero), legible: lectura.legible, confianza: lectura.confianza, problemas: [] });
+  // La lectura es un atajo, nunca un candado: si nube y respaldo fallan a la vez, el asesor
+  // digita el número a mano — no hay error que lo detenga en el patio.
+  try {
+    const lectura = await leerImpronta(foto, d.tipo, null);
+    res.json({ numero: normalizar(lectura.numero), legible: lectura.legible, confianza: lectura.confianza, problemas: [] });
+  } catch (e) {
+    console.error('Visión IA: lectura en vivo sin servicio —', (e as Error).message);
+    res.json({ numero: '', legible: false, confianza: 0, problemas: [], sinServicio: true });
+  }
 });
 
 /** El jefe comercial verifica las motos recibidas en el cotejo y las marca validadas.
@@ -644,8 +651,10 @@ motos.post('/:id/improntas', permitir('admin', 'operario', 'jefe'), subir.fields
       console.error('Visión IA:', (e as Error).message);
       throw new ErrorHttp(503, 'El servicio de lectura no respondió. Reintente en unos segundos.');
     }
-    // La confianza del OCR local (Tesseract) es mucho más baja que la de un modelo de nube aunque lea bien.
-    const umbral = config.VISION_PROVIDER === 'local' ? 0.4 : config.CONFIANZA_MINIMA;
+    // La confianza del OCR local (Tesseract) es mucho más baja que la de un modelo de nube aunque
+    // lea bien — y una lectura puede venir del respaldo local aunque el proveedor configurado sea la nube.
+    const lecturaEsLocal = config.VISION_PROVIDER === 'local' || lectura.observacion === 'OCR local';
+    const umbral = lecturaEsLocal ? 0.4 : config.CONFIANZA_MINIMA;
     if (!lectura.legible) motivos.push('El número no es legible.');
     if (!lectura.completo) motivos.push('El número aparece incompleto.');
     if (lectura.confianza < umbral) motivos.push(`Confianza de lectura ${Math.round(lectura.confianza * 100)} %, menor a la mínima.`);
