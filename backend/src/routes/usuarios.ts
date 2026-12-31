@@ -51,12 +51,18 @@ usuarios.get('/', permitir('admin', 'operario', 'jefe'), async (req, res) => {
   res.json(await q(`SELECT ${campos} FROM usuarios WHERE concesionario_id=$1 ORDER BY nombre`, [u.concesionario_id]));
 });
 
-/** El usuario de entrada se deriva del nombre: primera palabra + segunda palabra, sin tildes
- *  ni caracteres raros (johana.pena para "Johana Peña Cardona"). Si ya existe, un número lo distingue. */
+/** El usuario de entrada es primer nombre + primer apellido, sin tildes ni caracteres raros
+ *  (johana.pena para "Johana Peña Cardona", magda.garcia para "Magda Yuliet Garcia Jaramillo").
+ *  La regla de los nombres colombianos: con dos o tres palabras el primer apellido es la segunda;
+ *  con cuatro o más hay segundo nombre de por medio y el primer apellido es la tercera.
+ *  Las partículas (de, del, la, los, las) no cuentan palabra: son del segundo nombre compuesto
+ *  ("María de los Ángeles"). Si el correo ya existe, un número lo distingue. */
 function correoDesdeNombre(nombre: string) {
   const partes = nombre.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
-    .replace(/[^a-z\s]/g, ' ').trim().split(/\s+/).filter(Boolean);
-  return [partes[0], partes[1]].filter(Boolean).join('.');
+    .replace(/[^a-z\s]/g, ' ').trim().split(/\s+/).filter(Boolean)
+    .filter((p) => !['de', 'del', 'la', 'los', 'las'].includes(p));
+  const apellido = partes.length >= 4 ? partes[2] : partes[1];
+  return [partes[0], apellido].filter(Boolean).join('.');
 }
 
 async function correoLibre(base: string) {

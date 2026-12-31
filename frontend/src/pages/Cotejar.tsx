@@ -269,7 +269,7 @@ export function Cotejar() {
 
           <div className="tip" role="note">
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z" /></svg>
-            <p>Los documentos del cruce son el <strong>2540</strong> (inventario de vehículos) y el <strong>2563</strong> (vendidas — las facturas MTE) para todas las marcas; para <strong>Suzuki y Suzuki Cali</strong> también el <strong>family</strong> (despachos). No es obligatorio cargarlos todos — el sistema reconoce cada uno solo. Hasta {MAX_ARCHIVOS} archivos a la vez.</p>
+            <p>Los documentos del cruce son el <strong>2540</strong> (inventario de vehículos) y el <strong>2563</strong> (vendidas — las facturas MTE) para todas las marcas, y <strong>la exportación de su ensambladora correspondiente</strong> (como el family de Suzuki, con los despachos). No es obligatorio cargarlos todos — el sistema reconoce cada uno solo. Hasta {MAX_ARCHIVOS} archivos a la vez.</p>
           </div>
 
           {error && <p className="error" role="alert">{error}</p>}

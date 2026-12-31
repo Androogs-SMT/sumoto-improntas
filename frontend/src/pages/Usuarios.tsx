@@ -131,13 +131,13 @@ export function Usuarios() {
           <label>Rol<select name="rol" value={rolNuevo} onChange={(e) => setRolNuevo(e.target.value)}><option value="operario">Asesor</option><option value="jefe">Jefe comercial</option><option value="admin">Administrador</option></select></label>
           <div className="campo-marcas">
             <span>{rolNuevo === 'operario'
-              ? 'Marcas que puede registrar (si no elige ninguna, podrá registrar todas)'
+              ? 'Marcas que puede registrar. (si no elige ninguna, podrá gestionar todas)'
               : rolNuevo === 'jefe'
                 ? 'Marcas de su jefatura — el inventario que administra (obligatorio al menos una)'
                 : 'Marcas que puede ver (opcional: si no elige ninguna, verá todo el inventario)'}</span>
             <Chips elegidas={marcasNuevo} alternar={alternarEn(setMarcasNuevo)} />
           </div>
-          <p className="nota">El usuario de ingreso se crea solo a partir del nombre y se muestra al guardar.</p>
+          <p>El usuario de ingreso se crea solo a partir del nombre y se muestra al guardar.</p>
         </fieldset>
         {msg && <p className={msg.ok ? 'aviso' : 'error'} role="status">{msg.texto}</p>}
         <button className="boton principal">Crear usuario</button>
@@ -148,7 +148,7 @@ export function Usuarios() {
           .filter((f) => maestro || f.rol !== 'cliente')
           .filter((f) => !busqueda || f.nombre.toLowerCase().includes(busqueda.toLowerCase()))
           .map((f) => (
-          <li key={f.id}><div><strong>{f.nombre}</strong><span><strong>Usuario:</strong> {nombreRol(f)}{f.activo ? '' : ' · inactivo'}<br /><strong>Ingresa con:</strong> {f.email}{conMarcas(f) && <><br /><strong>Marcas:</strong> {marcasTexto(f)}</>}</span></div>
+          <li key={f.id}><div><strong>{f.nombre}</strong><span><strong>Rol:</strong> {nombreRol(f)}{f.activo ? '' : ' · inactivo'}<br /><strong>Usuario:</strong> {f.email.split('@')[0]}{conMarcas(f) && <><br /><strong>Marcas:</strong> {marcasTexto(f)}</>}</span></div>
             <div className="acciones-fila">
               {f.rol === 'operario' && (
                 <button className="boton boton-chico" onClick={() => verRegistros(f)}>Ver registros</button>

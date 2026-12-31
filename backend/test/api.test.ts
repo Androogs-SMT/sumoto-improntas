@@ -946,6 +946,12 @@ test('creación de usuarios: solo 3 roles, correo automático del nombre y cédu
   assert.equal((await api('admin').post('/api/usuarios').send({ nombre: 'Cliente Nuevo', cedula: '123456', rol: 'cliente' })).status, 400);
   // sin cédula no hay clave: no se crea
   assert.equal((await api('admin').post('/api/usuarios').send({ nombre: 'Sin Clave', rol: 'operario' })).status, 400);
+  // la regla es primer nombre + primer apellido: con segundo nombre de por medio el apellido
+  // es la tercera palabra, y las partículas (de, del, los) no cuentan
+  const r4 = await api('admin').post('/api/usuarios').send({ nombre: 'Magda Yuliet Garcia Jaramillo', cedula: '66782057', rol: 'operario' });
+  assert.equal(r4.body.email, 'magda.garcia@sumoto.com.co', 'con segundo nombre, el apellido es la tercera palabra');
+  const r5 = await api('admin').post('/api/usuarios').send({ nombre: 'Maria de los Angeles Ospina Cuellar', cedula: '1113658906', rol: 'operario' });
+  assert.equal(r5.body.email, 'maria.ospina@sumoto.com.co', 'las partículas del nombre compuesto no cuentan');
   // el jefe comercial exige al menos una marca
   const sinMarcas = await api('admin').post('/api/usuarios').send({ nombre: 'Jefe Sin Territorio', cedula: '123456', rol: 'jefe', marcas: [] });
   assert.equal(sinMarcas.status, 400, 'un jefe sin marcas no tiene inventario que administrar');

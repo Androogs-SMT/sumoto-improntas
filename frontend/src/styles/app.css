@@ -49,6 +49,7 @@ img { max-width: 100%; }
 .modal-contenido .lista { margin-top: 1rem; border: 1px solid var(--gris); border-radius: 4px; }
 .modal-contenido .lista li { border-top: 1px solid var(--gris); }
 .modal-contenido .lista li:first-child { border-top: none; }
+.modal-contenido .lista li { justify-content: space-between; gap: .75rem; }
 .titulo { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; margin-bottom: 1rem; }
 .titulo p { margin: .25rem 0 0; color: var(--suave); }
 
@@ -95,7 +96,7 @@ legend { float: left; width: 100%; grid-column: 1 / -1; font-weight: 700; color:
 .lista div span { color: var(--suave); font-size: .85rem; }
 .lista-estado { justify-items: end; }
 
-.estado { display: inline-block; padding: .2rem .55rem; border: 2px solid currentColor; border-radius: 3px; font: 500 .85rem Montserrat; color: var(--suave); }
+.estado { display: inline-block; flex: 0 0 auto; align-self: center; padding: .2rem .55rem; border: 2px solid currentColor; border-radius: 3px; font: 500 .85rem Montserrat; color: var(--suave); }
 .estado.PENDIENTE { color: var(--ambar); }
 .estado.VALIDADAS { color: var(--ok); }
 .estado.VENDIDA { color: var(--azul); }
@@ -162,10 +163,11 @@ legend { float: left; width: 100%; grid-column: 1 / -1; font-weight: 700; color:
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 
 /* Selector de marca como tira deslizable de opciones */
-.campo-marcas { display: grid; gap: .3rem; font-weight: 500; font-size: .92rem; align-content: start; }
+.campo-marcas { grid-column: 1 / -1; display: grid; gap: .3rem; font-weight: 500; font-size: .92rem; align-content: start; }
 .chips { display: flex; gap: .5rem; overflow-x: auto; padding: .15rem .1rem .5rem; scrollbar-width: thin; }
 /* Elegir marcas en Usuarios: todas a la vista, en varias filas si no caben — sin deslizador. */
-.campo-marcas .chips, .editor-marcas .chips { flex-wrap: wrap; overflow-x: visible; }
+/* display:flex explícito: la regla general .lista div vuelve rejilla todo div dentro de la lista (el editor de marcas vive dentro) y las fichas se estiraban una por fila */
+.campo-marcas .chips, .editor-marcas .chips { display: flex; flex-wrap: wrap; overflow-x: visible; }
 .chip { flex: 0 0 auto; min-height: 46px; padding: 0 1rem; border: 2px solid #9aa0ae; border-radius: 999px; background: var(--blanco); color: var(--texto); font: 600 .95rem Montserrat; cursor: pointer; }
 .chip.activo { border-color: var(--azul); background: var(--azul); color: var(--blanco); }
 .acciones-titulo { display: flex; gap: .6rem; flex-wrap: wrap; }
@@ -189,7 +191,8 @@ button:disabled { opacity: .45; cursor: not-allowed; }
    todos los de la fila son compactos (sin esto el stretch los iguala al más alto). */
 .usuarios .acciones-fila { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
 .usuarios .acciones-fila .boton { min-height: 30px; padding: 0 .7rem; font-size: .82rem; }
-.editor-marcas { flex-basis: 100%; display: grid; gap: .6rem; padding: .6rem 0 .2rem; }
+/* min-width y no flex-basis: el porcentaje en basis se resuelve errático dentro del flex anidado de la tarjeta y el editor quedaba exprimido fuera de pantalla en el celular */
+.editor-marcas { min-width: 100%; display: grid; gap: .6rem; padding: .6rem 0 .2rem; }
 .usuarios { display: grid; gap: .7rem; background: transparent; }
 .usuarios li + li { border-top: 0; }
 .usuarios li { background: var(--blanco); border: 1px solid #e4e8ef; border-radius: 10px; box-shadow: 0 1px 3px rgba(25, 37, 91, .06); padding: .85rem 1rem; transition: box-shadow .15s, transform .15s; }

@@ -48,9 +48,9 @@ export function Paginador({ total, pagina, alCambiar }: { total: number; pagina:
   if (paginas <= 1) return null;
   return (
     <nav className="paginador" aria-label="Paginación">
-      <button type="button" className="boton claro" disabled={pagina <= 1} onClick={() => alCambiar(pagina - 1)}>‹ Anterior</button>
+      <button type="button" className="boton principal" disabled={pagina <= 1} onClick={() => alCambiar(pagina - 1)}>‹ Anterior</button>
       <span className="paginador-info">Página {pagina} de {paginas} · {total} en total</span>
-      <button type="button" className="boton claro" disabled={pagina >= paginas} onClick={() => alCambiar(pagina + 1)}>Siguiente ›</button>
+      <button type="button" className="boton principal" disabled={pagina >= paginas} onClick={() => alCambiar(pagina + 1)}>Siguiente ›</button>
     </nav>
   );
 }
