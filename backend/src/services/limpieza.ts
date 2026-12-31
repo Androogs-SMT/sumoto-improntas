@@ -20,7 +20,12 @@ async function llavesReferenciadas(): Promise<Set<string>> {
 }
 
 async function* caminar(dir: string): AsyncGenerator<string> {
-  for (const e of await readdir(dir, { withFileTypes: true })) {
+  // Una carpeta ilegible (el lost+found del volumen es del sistema y no da permiso) no aborta
+  // la barrida: se omite y ya — el filtro de forma igual la habría dejado por fuera.
+  let entradas;
+  try { entradas = await readdir(dir, { withFileTypes: true }); }
+  catch { return; }
+  for (const e of entradas) {
     const p = join(dir, e.name);
     if (e.isDirectory()) yield* caminar(p);
     else if (e.isFile()) yield p;
